@@ -23,6 +23,27 @@ Les faits de la version 1.0.0 sont versionnés dans `facts/1.0.0/` : les tests e
 | `build.pl` | `build/4` : références effectives, points, validité, stats, `plan_build/3` |
 | `solver.pl` | choix des slots en CLP(FD) : `solve_choices/4` |
 | `model.pl` | charge tout le modèle |
+| `web/` | interface web (swipl-wasm), publiée sur GitHub Pages |
+
+## Interface web
+
+`web/` contient une interface en anglais (TypeScript, Vite, React) qui exécute le modèle dans le navigateur avec [swipl-wasm](https://github.com/SWI-Prolog/npm-swipl-wasm). Les fichiers `.pl` ne sont pas embarqués : au démarrage, un Web Worker télécharge `model.pl`, les fichiers qu'il consulte et `facts/<tag>/*.pl` depuis `raw.githubusercontent.com`, puis appelle `load_tree/1`.
+
+- **Tree & build** : arbre interactif (zoom, déplacement), recherche par nom ou par stat, cibles, contraintes et objectif CLP(FD). Le plan (`plan_build/3`) et les choix (`solve_choices/4`) sont recalculés à chaque changement. Alt/Ctrl+clic alloue ou retire un nœud à la main. La requête Prolog équivalente est affichée.
+- **Prolog editor** (onglet du panneau gauche) : un brouillon `scratch.pl` gardé dans le navigateur, et les fichiers du modèle, modifiables et reconsultables à chaud (erreurs et warnings affichés). Les prédicats consultés sont utilisables dans la console et par le planificateur.
+- **Prolog console** : requêtes libres sur toute la base.
+
+```sh
+cd web
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # web/dist
+```
+
+Source de la base : `VITE_PROLOG_REPO`, `VITE_PROLOG_REF` et `VITE_TREE_TAG` au build (par défaut `vbergeron/path-of-prolog`, `main`, `1.0.0`), ou les paramètres d'URL `?repo=`, `?ref=` et `?tree=`.
+`web/src/prolog/ui.pl` est la seule partie Prolog propre à l'interface : il met les résultats en JSON.
+
+Le workflow `.github/workflows/pages.yml` publie le site sur GitHub Pages à chaque push sur `main`. Le site déployé lit la base au commit même qu'il a été construit. Il faut d'abord régler *Settings → Pages → Source* sur **GitHub Actions**.
 
 ## Exemple
 
