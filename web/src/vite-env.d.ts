@@ -6,6 +6,9 @@ interface ImportMetaEnv {
   readonly VITE_TREE_TAG?: string;
 }
 
+/** Tailles des fichiers .pl au build (chemin relatif au dépôt -> octets). */
+declare const __PL_SIZES__: Record<string, number>;
+
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }

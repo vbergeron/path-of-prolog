@@ -105,6 +105,8 @@ export interface LoadProgress {
   done: number;
   total: number;
   bytes: number;
+  /** octets attendus au total (estimation tant que la liste des fichiers n'est pas connue) */
+  totalBytes: number;
 }
 
 /** Messages worker -> page */

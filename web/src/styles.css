@@ -192,7 +192,7 @@ table.sols { border-collapse: collapse; width: 100%; margin-bottom: 4px; }
 .loading { height: 100vh; display: grid; place-items: center; padding: 20px; }
 .loading-card { width: min(520px, 100%); text-align: center; }
 .progress { height: 6px; background: var(--panel-2); border-radius: 3px; overflow: hidden; margin: 18px 0 10px; }
-.progress div { height: 100%; background: var(--gold); transition: width .2s; }
+.progress div { height: 100%; background: var(--gold); }
 
 /* ------------------------------------------------------------ petits écrans */
 @media (max-width: 1100px) {

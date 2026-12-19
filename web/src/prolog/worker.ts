@@ -47,8 +47,24 @@ async function init(base: string, tree: string, glue: string) {
   const t0 = performance.now();
   let bytes = 0;
   const files: string[] = [];
+  // octets attendus : tailles connues au build, remplacées par les tailles réelles
+  const planned = new Set<string>(["model.pl"]);
+  const received = new Map<string, number>();
+  const finished = new Set<string>();
+  let factsPlanned = false;
+  const factsPrefix = `facts/${tree}/`;
+  const totalBytes = () => {
+    let t = 0;
+    for (const p of planned) {
+      const got = received.get(p) ?? 0;
+      t += finished.has(p) ? got : Math.max(__PL_SIZES__[p] ?? 0, got);
+    }
+    if (!factsPlanned)
+      for (const [p, n] of Object.entries(__PL_SIZES__)) if (p.startsWith(factsPrefix)) t += n;
+    return Math.max(t, bytes);
+  };
   const progress = (phase: string, file: string, done: number, total: number) =>
-    post({ type: "progress", phase, progress: { file, done, total, bytes } });
+    post({ type: "progress", phase, progress: { file, done, total, bytes, totalBytes: totalBytes() } });
 
   progress("Starting SWI-Prolog", "", 0, 1);
   const enginePromise = SWIPL({
@@ -62,7 +78,13 @@ async function init(base: string, tree: string, glue: string) {
   const sources = new Map<string, string>();
   let total = 1;
   const get = async (path: string) => {
-    const txt = await fetchText(base + path, (n) => { bytes += n; progress("Downloading", path, files.length, total); });
+    planned.add(path);
+    const txt = await fetchText(base + path, (n) => {
+      bytes += n;
+      received.set(path, (received.get(path) ?? 0) + n);
+      progress("Downloading", path, files.length, total);
+    });
+    finished.add(path);
     sources.set(path, txt);
     files.push(path);
     progress("Downloading", path, files.length, total);
@@ -74,6 +96,8 @@ async function init(base: string, tree: string, glue: string) {
   // 2. les faits : facts/<tag>/<domaine>.pl
   const factFiles = treeDomains(sources.get("tree.pl")).map((d) => `facts/${tree}/${d}.pl`);
   total += factFiles.length;
+  factFiles.forEach((f) => planned.add(f));
+  factsPlanned = true;
   await Promise.all(factFiles.map(get));
 
   swipl = await enginePromise;
