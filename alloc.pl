@@ -30,7 +30,8 @@
                                                     nodes reconnected), can be < 0
       marginals(Ctx, Alloc, Keep, Pairs)            Id-Saved for each Id of Keep
                                                     (both + Opts: avoid(Ids))
-      reroute(Ctx, Alloc, Keep, Alloc1[, Opts])     local search: never more expensive
+      reroute(Ctx, Alloc, Keep, Alloc1[, Opts])     local search (key paths, junctions): never
+                                                    more expensive
       alloc_cost(Alloc, Main, Asc)
       alloc_build(Ctx, Alloc, Choices, Build)       bridge to build/4
       alloc_issues(Ctx, Alloc, Choices, Opts, Issues)   Opts: budget(Main, Asc);
@@ -47,8 +48,11 @@
 
 %% ================================================================ context
 
-tk_class_asc(ctx(C, A, _), C, A) :- !.
-tk_class_asc(C, C, none).
+tk_class_asc(X, C, A) :- functor(X, _, N), class_asc(N, X, C, A).
+
+%  Dispatch on the arity: ctx/3, or a bare class (a string, arity 0)
+class_asc(3, ctx(C, A, _), C, A).
+class_asc(0, C, C, none).
 
 %  Context whose allocated nodes (for the unlocks) are Alloc
 alloc_ctx(Ctx, Alloc, ctx(C, A, Alloc)) :- tk_class_asc(Ctx, C, A).
@@ -63,15 +67,23 @@ alloc_new(Ctx, Alloc) :-
 node_tree(Id, T) :- node(Id, _, _), ( node_ascendancy(Id, G) -> T = asc(G) ; T = main ).
 
 %  Root of a tree in the context; an ascendancy tree must be the context's
-tree_root(Ctx, main, S) :- !, tk_class_asc(Ctx, C, _), start(C, S).
-tree_root(Ctx, asc(G), S) :-
+tree_root(Ctx, Tree, S) :- tree_root_(Tree, Ctx, S).
+
+tree_root_(main, Ctx, S) :- tk_class_asc(Ctx, C, _), start(C, S).
+tree_root_(asc(G), Ctx, S) :-
     tk_class_asc(Ctx, _, A),
-    (   A == none
-    ->  throw(error(domain_error(ascendancy_chosen, none), context(tree_root/3, G)))
-    ;   asc_graph(A, G) -> true
-    ;   throw(error(domain_error(ascendancy_of_context(A), G), context(tree_root/3, _)))
-    ),
-    node_ascendancy(S, G), node(S, asc_start, _), !.
+    findall(G, asc_graph(A, G), Gs),
+    asc_tree_root(Gs, A, G, S).
+
+asc_tree_root([], A, G, _) :- asc_root_error(A, G).
+asc_tree_root([G|_], _, G, S) :-
+    findall(S0, ( node_ascendancy(S0, G), node(S0, asc_start, _) ), [S|_]).
+
+asc_root_error(none, G) :-
+    throw(error(domain_error(ascendancy_chosen, none), context(tree_root/3, G))).
+asc_root_error(A, G) :-
+    A \== none,
+    throw(error(domain_error(ascendancy_of_context(A), G), context(tree_root/3, _))).
 
 tree_part([], _, []).
 tree_part([I|Is], T, Out) :-
@@ -88,7 +100,8 @@ tree_roots(Ctx, Alloc, Tree, Roots) :-
 /*  tk_bfs(+Ctx, +Roots, +Avoid, +Targets, +Mode, -Found)
     Level-by-level BFS from Roots, never entering Avoid. Found = [T-Path]
     (Path from a root to T), sorted by T. Mode first: stop at the first level
-    holding a target; all: go on until every target is found. A single path
+    holding a target; first(N): the same, at most N levels deep; all: go on
+    until every target is found. A single path
     per node (expand/5), so the result does not depend on the targets asked.
 */
 tk_bfs(Ctx, Roots, Avoid, Targets, Mode, Found) :-
@@ -100,15 +113,35 @@ tk_bfs(Ctx, Roots, Avoid, Targets, Mode, Found) :-
     keysort(Found0, Found1),
     reverse_paths(Found1, Found).
 
-tk_bfs_(_, _, _, [], _, H, H) :- !.
-tk_bfs_(_, _, _, _, first, H, H) :- H \== [], !.
-tk_bfs_(_, [], _, _, _, H, H) :- !.
 tk_bfs_(Ctx, F, Seen, Ts, Mode, H0, H) :-
+    bfs_status(Ts, Mode, H0, F, St),
+    bfs_go(St, Ctx, F, Seen, Ts, H0, H).
+
+bfs_go(done, _, _, _, _, H, H).
+bfs_go(go(Mode), Ctx, F, Seen, Ts, H0, H) :-
     expand(Ctx, F, Seen, Next, Ms),
     ord_union(Seen, Ms, Seen1),
     level_hits(Next, Ts, Hits, Ts1),
     append(H0, Hits, H1),
     tk_bfs_(Ctx, Next, Seen1, Ts1, Mode, H1, H).
+
+%  Without cut: every test is a dispatch on the first argument
+bfs_status([], _, _, _, done).
+bfs_status([_|_], Mode, H, F, St) :- mode_status(Mode, H, F, St).
+
+mode_status(all, _, F, St) :- frontier_status(F, all, St).
+mode_status(first, H, F, St) :- first_status(H, F, first, St).
+mode_status(first(N), H, F, St) :- compare(O, N, 0), levels_status(O, N, H, F, St).
+
+levels_status(<, _, _, _, done).
+levels_status(=, _, _, _, done).
+levels_status(>, N, H, F, St) :- N1 is N - 1, first_status(H, F, first(N1), St).
+
+first_status([], F, Mode, St) :- frontier_status(F, Mode, St).
+first_status([_|_], _, _, done).
+
+frontier_status([], _, done).
+frontier_status([_|_], Mode, go(Mode)).
 
 level_hits(Frontier, Ts, Hits, Rest) :-
     keep_keys(Frontier, Ts, Hits),
@@ -212,17 +245,22 @@ connect_all(Ctx, Alloc, Targets, Alloc1, Unreached, Opts) :-
     greedy(Ctx, A1, MainTs, Av, Alloc1, U2),
     append(U1, U2, Unreached).
 
-greedy(_, A, [], _, A, []) :- !.
-greedy(Ctx, A0, Ts, Av, A, Un) :-
-    Ts = [T0|_], node_tree(T0, Tree),
+greedy(Ctx, A0, Ts, Av, A, Un) :- greedy_(Ts, Ctx, A0, Av, A, Un).
+
+greedy_([], _, A, _, A, []).
+greedy_([T0|Ts0], Ctx, A0, Av, A, Un) :-
+    node_tree(T0, Tree),
     tree_roots(Ctx, A0, Tree, Roots),
     alloc_ctx(Ctx, A0, C1),
-    (   tk_bfs(C1, Roots, Av, Ts, first, [T-Path|_])
-    ->  append(A0, Path, A1), sort(A1, A2),
-        subtract(Ts, [T], Rest),
-        greedy(Ctx, A2, Rest, Av, A, Un)
-    ;   A = A0, Un = Ts
-    ).
+    tk_bfs(C1, Roots, Av, [T0|Ts0], first, Found),
+    greedy_found(Found, [T0|Ts0], Ctx, A0, Av, A, Un).
+
+%  Found is [] when no target can be reached
+greedy_found([], Ts, _, A, _, A, Ts).
+greedy_found([T-Path|_], Ts, Ctx, A0, Av, A, Un) :-
+    append(A0, Path, A1), sort(A1, A2),
+    subtract(Ts, [T], Rest),
+    greedy_(Rest, Ctx, A2, Av, A, Un).
 
 /*  prune(+Ctx, +Alloc, +Keep, -Alloc1): to a fixpoint, drops the nodes cut
     off from their tree's root (or no longer passable) and the leaves that are
@@ -237,14 +275,20 @@ prune_(Ctx, A0, K, A) :-
     drop_unreachable(Ctx, A0, A1),
     findall(I, ( member(I, A1), \+ ord_memberchk(I, K), droppable_leaf(A1, I) ), Ls),
     ord_subtract(A1, Ls, A2),
-    (   A2 == A0 -> A = A0 ; prune_(Ctx, A2, K, A) ).
+    compare(O, A2, A0),
+    prune_next(O, Ctx, A2, K, A).
+
+prune_next(=, _, A, _, A).
+prune_next(<, Ctx, A0, K, A) :- prune_(Ctx, A0, K, A).
+prune_next(>, Ctx, A0, K, A) :- prune_(Ctx, A0, K, A).
 
 droppable_leaf(A, I) :-
-    aggregate_all(count, ( adj(I, J), ord_memberchk(J, A) ), D),
-    (   node(I, start, _) -> fail
-    ;   node(I, asc_start, _) -> D =:= 0
-    ;   D =< 1
-    ).
+    node(I, Type, _),
+    alloc_degree(A, I, D),
+    leaf_type(Type, D).
+
+leaf_type(asc_start, 0).
+leaf_type(Type, D) :- Type \== start, Type \== asc_start, D =< 1.
 
 drop_unreachable(Ctx, A0, A) :-
     alloc_ctx(Ctx, A0, C1),
@@ -290,33 +334,141 @@ marginals(Ctx, Alloc, Keep, Pairs) :- marginals(Ctx, Alloc, Keep, Pairs, []).
 marginals(Ctx, Alloc, Keep, Pairs, Opts) :-
     findall(Id-S, ( member(Id, Keep), memberchk(Id, Alloc), marginal(Ctx, Alloc, Keep, Id, S, Opts) ), Pairs).
 
-/*  reroute(+Ctx, +Alloc, +Keep, -Alloc1): local search on the connections,
-    accepting only strictly cheaper allocations, to a fixpoint. Moves:
-      - disconnect a kept node, then connect it again;
-      - remove a node that is not kept, then reconnect the kept nodes it cut off.
-    Alloc1 keeps every node of Keep that Alloc connects, and never costs more.
+/*  reroute(+Ctx, +Alloc, +Keep, -Alloc1[, +Opts]): local search on the
+    connections (Steiner tree moves), best improvement, to a fixpoint. A move
+    removes a set R of nodes, then joins each part cut off from its tree's
+    root back to the root's part by a shortest path that avoids R:
+      - key path: R is the inside of a chain between two key nodes (kept
+        nodes, roots, nodes whose degree in the allocation is not 2);
+      - junction: R is a node of degree >= 3 that is not kept.
+    Phase whole joins the cut-off parts whole (their own connections stay);
+    when no such move helps, phase kept joins only the kept nodes they hold,
+    one by one. A move is taken only if it is strictly cheaper once pruned
+    and keeps every node of Keep that the allocation connects; each BFS is
+    bounded by the points the move can save. Opts: avoid(Ids).
+    Written without cut, if-then-else or once/1: the control goes through
+    first-argument indexing ([] / [_|_], phase atoms, compare/3 results) and
+    findall/msort (the best move, or none).
 */
 reroute(Ctx, Alloc, Keep, Alloc1) :- reroute(Ctx, Alloc, Keep, Alloc1, []).
 reroute(Ctx, Alloc, Keep, Alloc1, Opts) :-
-    option(avoid(Av), Opts, []),
+    option(avoid(Av0), Opts, []), sort(Av0, Av),
     prune(Ctx, Alloc, Keep, A0),
-    reroute_(Ctx, A0, Keep, Av, 20, Alloc1).
+    sort(Keep, K0), ord_intersection(K0, A0, K),
+    reroute_(whole, Ctx, A0, K, Av, Alloc1).
 
-reroute_(_, A, _, _, 0, A) :- !.
-reroute_(Ctx, A0, Keep, Av, N, A) :-
+%  After a move, back to phase whole; phase kept is slower (larger budgets)
+reroute_(Phase, Ctx, A0, K, Av, A) :-
     alloc_points(A0, P0),
-    (   reroute_move(Ctx, A0, Keep, Av, A1), alloc_points(A1, P1), P1 < P0
-    ->  N1 is N - 1, reroute_(Ctx, A1, Keep, Av, N1, A)
-    ;   A = A0
-    ).
+    findall(P-A1, ( reroute_move(Phase, Ctx, A0, K, Av, A1), alloc_points(A1, P), P < P0 ), Ms),
+    msort(Ms, Best),
+    reroute_next(Best, Phase, Ctx, A0, K, Av, A).
 
-reroute_move(Ctx, A0, Keep, Av0, A) :-
-    member(X, A0), \+ node(X, start, _), \+ node(X, asc_start, _), cost(X, 1),
-    disconnect(Ctx, A0, X, Keep, A1, Removed),
-    intersection(Removed, Keep, Lost), Lost \== [],
-    ( memberchk(X, Keep) -> Av = Av0 ; Av = [X|Av0] ),
-    connect_all(Ctx, A1, Lost, A2, [], [avoid(Av)]),
-    prune(Ctx, A2, Keep, A).
+reroute_next([_-A1|_], _, Ctx, _, K, Av, A) :- reroute_(whole, Ctx, A1, K, Av, A).
+reroute_next([], Phase, Ctx, A0, K, Av, A) :- reroute_none(Phase, Ctx, A0, K, Av, A).
+
+reroute_none(whole, Ctx, A0, K, Av, A) :- reroute_(kept, Ctx, A0, K, Av, A).
+reroute_none(kept, _, A, _, _, A).
+
+reroute_move(Phase, Ctx, A0, K, Av, A) :-
+    removal(Ctx, A0, K, R, Budget),
+    R = [R0|_], node_tree(R0, Tree),
+    ord_subtract(A0, R, A1),
+    tree_root(Ctx, Tree, Root),
+    tree_part(A1, Tree, Part),
+    reach(Part, [Root], [Root], Comp),
+    ord_subtract(Part, Comp, Cut),
+    ord_union(R, Av, Av1),
+    alloc_ctx(Ctx, A1, C1),
+    rejoin_targets(Phase, Cut, K, Budget, A1, Parts, Budget1, A1b),
+    rejoin(Parts, C1, Comp, Av1, Budget1, Joined),
+    ord_union(A1b, Joined, A2),
+    prune(Ctx, A2, K, A),
+    ord_subset(K, A).
+
+/*  removal(+Ctx, +Alloc, +K, -R, -Budget): the nodes a move takes away
+    (sorted), and the most points it can save. Key nodes: kept nodes, roots,
+    nodes whose degree is not 2. A key path is the inside of a chain of
+    degree-2 nodes between two key nodes. A junction (not kept, degree >= 3)
+    goes alone: the key paths that touch it stay as bridges, and prune drops
+    the ones left hanging, hence the budget.
+*/
+removal(Ctx, A, K, R, Budget) :-
+    key_nodes(Ctx, A, K, Key),
+    ord_subtract(A, Key, Inner),
+    findall(U-I, key_path(A, Key, Inner, U, I), UIs),
+    removal_(UIs, A, K, Key, R, Budget).
+
+removal_(UIs, _, _, _, R, Budget) :-
+    pairs_values(UIs, Is0), sort(Is0, Is),
+    member(R, Is), alloc_points(R, Budget).
+removal_(UIs, A, K, Key, [J], Budget) :-
+    member(J, Key), \+ ord_memberchk(J, K), \+ node(J, start, _), \+ node(J, asc_start, _),
+    alloc_degree(A, J, D), D >= 3,
+    findall(I, member(J-I, UIs), Is),
+    ord_union([[J]|Is], Freed), alloc_points(Freed, Budget).
+
+key_nodes(Ctx, A, K, Key) :-
+    findall(N, ( member(N, A), alloc_degree(A, N, D), D =\= 2 ), Odd),
+    findall(N, ( member(N, A), root_node(Ctx, N) ), Roots),
+    ord_union([K, Odd, Roots], Key0), sort(Key0, Key).
+
+root_node(Ctx, N) :- tk_class_asc(Ctx, C, _), start(C, N).
+root_node(_, N) :- node(N, asc_start, _).
+
+alloc_degree(A, N, D) :- aggregate_all(count, ( adj(N, M), ord_memberchk(M, A) ), D).
+
+%  Sorted inside of the chain leaving the key node U by its neighbour V
+key_path(A, Key, Inner, U, I) :-
+    member(U, Key), adj(U, V), ord_memberchk(V, Inner),
+    chain(Inner, A, U, V, [V], I0), sort(I0, I).
+
+%  Walk the inner nodes (degree 2) until a key node
+chain(Inner, A, Prev, V, Acc, I) :-
+    adj(V, W), W \== Prev, ord_memberchk(W, A),
+    chain_step(Inner, A, V, W, Acc, I).
+
+chain_step(Inner, A, V, W, Acc, I) :-
+    ord_memberchk(W, Inner), chain(Inner, A, V, W, [W|Acc], I).
+chain_step(Inner, _, _, W, Acc, Acc) :- \+ ord_memberchk(W, Inner).
+
+/*  rejoin_targets(+Phase, +Cut, +K, +Budget, +A, -Parts, -Budget1, -A1):
+    what to join back. whole: the cut-off parts; kept: the kept nodes they
+    hold, one by one (the rest of the parts goes, its points add to the
+    budget).
+*/
+rejoin_targets(whole, Cut, _, Budget, A, Parts, Budget, A) :-
+    components(Cut, Parts).
+rejoin_targets(kept, Cut, K, Budget, A, Parts, Budget1, A1) :-
+    ord_intersection(Cut, K, Kept),
+    ord_subtract(Cut, Kept, Dropped),
+    Dropped = [_|_],
+    findall([N], member(N, Kept), Parts),
+    ord_subtract(A, Dropped, A1),
+    alloc_points(Dropped, P), Budget1 is Budget + P.
+
+%  Connected parts of a sorted set
+components([], []).
+components([N|Ns], [C|Cs]) :-
+    reach([N|Ns], [N], [N], C),
+    ord_subtract(Ns, C, Rest),
+    components(Rest, Cs).
+
+%  Join each part to Comp, closest part first (shortest path, ties to the
+%  smallest node), adding fewer than Budget points in all; fails otherwise. A
+%  BFS level is a point (the few free nodes aside: the bound may then miss a
+%  move, never take a worse one). The BFS
+%  goes from the parts (small) to Comp (large): the tree is undirected.
+rejoin([], _, Comp, _, _, Comp).
+rejoin([P|Ps], Ctx, Comp, Av, Budget, Out) :-
+    ord_union([P|Ps], Srcs),
+    tk_bfs(Ctx, Srcs, Av, Comp, first(Budget), [_-Path|_]),
+    Path = [S|_],
+    partition(ord_memberchk(S), [P|Ps], Hit, Rest),
+    sort(Path, PathS), ord_subtract(PathS, Comp, New0), ord_subtract(New0, Srcs, New),
+    alloc_points(New, Cost), Budget1 is Budget - Cost,
+    ord_union([Comp, PathS|Hit], Comp1),
+    rejoin(Rest, Ctx, Comp1, Av, Budget1, Out).
 
 %% ================================================================ evaluation
 

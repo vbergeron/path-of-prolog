@@ -134,7 +134,7 @@ Granular, pure operations to build and judge a build step by step. They work on 
 | `disconnect(Ctx, Alloc, Id, Keep, Alloc1, Removed)` | remove a node and what only served it |
 | `alloc_dependents(Ctx, Alloc, Id, Ids)` | allocated nodes cut off if `Id` goes |
 | `marginal(Ctx, Alloc, Keep, Id, Saved[, Opts])`, `marginals/4,5` | points saved by dropping `Id`, cut-off kept nodes reconnected (can be negative) |
-| `reroute(Ctx, Alloc, Keep, Alloc1[, Opts])` | local search after the greedy plan, never more expensive |
+| `reroute(Ctx, Alloc, Keep, Alloc1[, Opts])` | local search after the greedy plan (Steiner moves: key paths and junctions, best improvement), never more expensive |
 | `alloc_cost(Alloc, Main, Asc)` | points spent |
 | `alloc_build(Ctx, Alloc, Choices, Build)` | bridge to `build/4`, `solve_choices/4`… |
 | `alloc_issues(Ctx, Alloc, Choices, [budget(Main, Asc)], Issues)` | `build_errors/2`, grouped `missing_choices(Ids)`, `over_budget/3` |

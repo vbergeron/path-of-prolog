@@ -226,6 +226,15 @@ test(reroute_never_worse) :-
     reroute(C, A, Keep, A1),
     alloc_points(A, P), alloc_points(A1, P1), P1 =< P,
     subset(Keep, A1).
+test(reroute_improves_and_avoids) :-
+    knight_ctx(C), alloc_new(C, A0),
+    Av = [52006, 7040, 15395, 60949, 62406],
+    Keep = [19198, 60095, 9085, 33216, 18308, 54990, 49661, 44330, 46696, 4238,
+            56910, 11037, 64327, 37244, 33978, 45599, 36808, 22967, 44605, 1352],
+    connect_all(C, A0, Keep, A, [], [avoid(Av)]),
+    reroute(C, A, Keep, A1, [avoid(Av)]),
+    alloc_points(A, P), alloc_points(A1, P1), P1 < P,
+    subset(Keep, A1), intersection(A1, Av, []).
 test(issues_never_fail) :-
     plan_build("Duelist", [asc("Duelist2"), asc_targets([36189])], build(_, _, A, _)),
     knight_ctx(C),

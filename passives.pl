@@ -92,14 +92,18 @@ expand(Ctx, Frontier, Seen, Next, Ms) :-
 passable_pair(Ctx, M-_) :- passable(Ctx, M).
 
 %  keep_keys(+Pairs, +Keys, -Kept): pairs whose key is in Keys (both sorted)
-keep_keys([], _, []) :- !.
-keep_keys(_, [], []) :- !.
-keep_keys([K-V|Ps], [K2|Ks], Out) :-
+%  Without cut: dispatch on the first argument, then on compare/3
+keep_keys([], _, []).
+keep_keys([P|Ps], Ks, Out) :- keep_keys_(Ks, P, Ps, Out).
+
+keep_keys_([], _, _, []).
+keep_keys_([K2|Ks], K-V, Ps, Out) :-
     compare(O, K, K2),
-    (   O == (=) -> Out = [K-V|Out1], keep_keys(Ps, Ks, Out1)
-    ;   O == (<) -> keep_keys(Ps, [K2|Ks], Out)
-    ;   keep_keys([K-V|Ps], Ks, Out)
-    ).
+    keep_keys_o(O, K-V, Ps, K2, Ks, Out).
+
+keep_keys_o(=, P, Ps, _, Ks, [P|Out]) :- keep_keys(Ps, Ks, Out).
+keep_keys_o(<, _, Ps, K2, Ks, Out) :- keep_keys(Ps, [K2|Ks], Out).
+keep_keys_o(>, P, Ps, _, Ks, Out) :- keep_keys([P|Ps], Ks, Out).
 
 %% Point cost from the start of the context's class
 points_to(Ctx, Target, Points, Path) :-
@@ -141,14 +145,17 @@ connected(S, Alloc) :-
     reach(Set, [S], [S], Reached),
     length(Set, N), length(Reached, N).
 
-reach(_, [], R, R) :- !.
-reach(Set, Frontier, Seen, R) :-
-    findall(M, ( member(N, Frontier), adj(N, M) ), Ms0),
+reach(Set, Frontier, Seen, R) :- reach_(Frontier, Set, Seen, R).
+
+%  Without cut: the empty frontier is told apart by first-argument indexing
+reach_([], _, R, R).
+reach_([N|Ns], Set, Seen, R) :-
+    findall(M, ( member(F, [N|Ns]), adj(F, M) ), Ms0),
     sort(Ms0, Ms1),
     ord_intersection(Ms1, Set, Ms2),
     ord_subtract(Ms2, Seen, Ms),
     ord_union(Seen, Ms, Seen1),
-    reach(Set, Ms, Seen1, R).
+    reach_(Ms, Set, Seen1, R).
 
 alloc_points(Alloc, P) :- aggregate_all(sum(C), (member(N, Alloc), cost(N, C)), P).
 
