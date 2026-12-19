@@ -1,20 +1,20 @@
 :- encoding(utf8).
-/*  Mécaniques et slots
+/*  Mechanics and slots
 
-    Chaque mécanique particulière est un EFFET à part, porté par une référence
-    (noeud ou effect(E)) : mechanic(Ref, M). Les règles du build (build.pl) ne
-    lisent que les effets actifs.
+    Each special mechanic is a separate EFFECT, carried by a reference
+    (node or effect(E)): mechanic(Ref, M). The build rules (build.pl) only
+    read active effects.
 
-    Slots : noeuds où le joueur choisit un effet (attributs, variantes, choix multiple).
-    Requiert tree.pl (faits) et passives.pl.
+    Slots: nodes where the player picks an effect (attributes, variants, multiple choice).
+    Requires tree.pl (facts) and passives.pl.
 */
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(aggregate)).
 
-%% ================================================================ mécaniques
+%% ================================================================ mechanics
 
-%  mechanic(?Ref, ?Mécanique)
+%  mechanic(?Ref, ?Mechanic)
 mechanic(R, free)                 :- flag(R, isFree).
 mechanic(R, passive_points(N))    :- granted(R, passive_points, N).
 mechanic(R, grants_skill(S))      :- granted_skill(R, S).
@@ -27,15 +27,15 @@ mechanic(R, choose_one(Labels))   :-
     integer(R), node(R, _, _), findall(L, slot_option(R, L, _, _), Labels), Labels \== [].
 mechanic(R, ascendancy_override(Asc, Id)) :- asc_override(Asc, Id, R).
 
-%% ================================================================ slots (choix)
+%% ================================================================ slots (choices)
 
-%  slot_option(?Noeud, ?Option, ?RefEffective, ?Requis)   Requis = none | active(Mécanique)
-slot_option(Id, Opt, Ref, Req) :-                       % noeuds d'attribut
+%  slot_option(?Node, ?Option, ?EffectiveRef, ?Required)   Required = none | active(Mechanic)
+slot_option(Id, Opt, Ref, Req) :-                       % attribute nodes
     node(Id, attribute, _),
     attribute_option(Opt, Ref, Req).
-slot_option(Id, effect(E), effect(E), none) :-          % variantes
+slot_option(Id, effect(E), effect(E), none) :-          % variants
     variant(Id, effect(E)).
-slot_option(Id, Opt, Opt, none) :-                      % choix multiple (option = noeud)
+slot_option(Id, Opt, Opt, none) :-                      % multiple choice (option = node)
     choice(Id, Opt).
 
 attribute_option(Opt, effect(E), Req) :-

@@ -1,5 +1,5 @@
-/*  Worker : SWI-Prolog (WebAssembly) + base téléchargée depuis GitHub.
-    Les requêtes sont synchrones côté Prolog ; on les garde hors du thread UI.  */
+/*  Worker: SWI-Prolog (WebAssembly) + database downloaded from GitHub.
+    Queries are synchronous on the Prolog side; we keep them off the UI thread.  */
 import SWIPL from "swipl-wasm/dist/swipl/swipl-web.js";
 import wasmUrl from "swipl-wasm/dist/swipl/swipl-web.wasm?url";
 import dataUrl from "swipl-wasm/dist/swipl/swipl-web.data?url";
@@ -30,13 +30,13 @@ async function fetchText(url: string, onBytes: (n: number) => void): Promise<str
   return new TextDecoder().decode(all);
 }
 
-/** Fichiers consultés par model.pl :  :- consult(nom). */
+/** Files consulted by model.pl:  :- consult(name). */
 function consultedFiles(modelSrc: string): string[] {
   return [...modelSrc.matchAll(/^:-\s*consult\(\s*'?([\w./-]+?)'?\s*\)\s*\./gm)]
     .map((m) => (m[1].endsWith(".pl") ? m[1] : `${m[1]}.pl`));
 }
 
-/** Domaines de faits déclarés dans tree.pl :  tree_domains([graph, ...]). */
+/** Fact domains declared in tree.pl:  tree_domains([graph, ...]). */
 function treeDomains(treeSrc: string | undefined): string[] {
   const m = treeSrc?.match(/tree_domains\(\[([^\]]*)\]\)/);
   return m ? m[1].split(",").map((s) => s.trim()).filter(Boolean)
@@ -47,7 +47,7 @@ async function init(base: string, tree: string, glue: string) {
   const t0 = performance.now();
   let bytes = 0;
   const files: string[] = [];
-  // octets attendus : tailles connues au build, remplacées par les tailles réelles
+  // expected bytes: sizes known at build time, replaced by the actual sizes
   const planned = new Set<string>(["model.pl"]);
   const received = new Map<string, number>();
   const finished = new Set<string>();
@@ -74,7 +74,7 @@ async function init(base: string, tree: string, glue: string) {
     printErr: (s: string) => console.warn("[swipl]", s),
   } as Parameters<typeof SWIPL>[0]);
 
-  // 1. le modèle : model.pl puis les fichiers qu'il consulte
+  // 1. the model: model.pl then the files it consults
   const sources = new Map<string, string>();
   let total = 1;
   const get = async (path: string) => {
@@ -93,7 +93,7 @@ async function init(base: string, tree: string, glue: string) {
   const modelFiles = consultedFiles(sources.get("model.pl")!);
   total += modelFiles.length;
   await Promise.all(modelFiles.map(get));
-  // 2. les faits : facts/<tag>/<domaine>.pl
+  // 2. the facts: facts/<tag>/<domain>.pl
   const factFiles = treeDomains(sources.get("tree.pl")).map((d) => `facts/${tree}/${d}.pl`);
   total += factFiles.length;
   factFiles.forEach((f) => planned.add(f));
@@ -118,7 +118,7 @@ async function init(base: string, tree: string, glue: string) {
   post({ type: "ready", ms: Math.round(performance.now() - t0), files });
 }
 
-/** Chemin dans /app, sans remontée. */
+/** Path inside /app, no climbing out. */
 function safePath(path: string): string {
   if (!/^[\w./-]+\.pl$/.test(path) || path.split("/").includes("..")) throw new Error(`Invalid path: ${path}`);
   return `${ROOT}/${path}`;

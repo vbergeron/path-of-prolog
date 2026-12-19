@@ -33,7 +33,7 @@ interface Props {
   onConsulted: () => void;
 }
 
-/** Éditeur des fichiers Prolog chargés : brouillon personnel + fichiers du modèle. */
+/** Editor for the loaded Prolog files: personal draft + model files. */
 export function Editor({ client, files, hidden, onConsulted }: Props) {
   const status = useStatus(client);
   const editable = [SCRATCH, ...files.filter((f) => !f.startsWith("facts/")).sort((a, b) => (a === "model.pl" ? -1 : b === "model.pl" ? 1 : a.localeCompare(b)))];
@@ -47,7 +47,7 @@ export function Editor({ client, files, hidden, onConsulted }: Props) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const gutter = useRef<HTMLDivElement>(null);
 
-  // charge le fichier choisi depuis le système de fichiers du worker
+  // loads the selected file from the worker's file system
   useEffect(() => {
     if (path === SCRATCH || texts[path] !== undefined || status.state !== "ready") return;
     client.readFile(path).then((t) => {
@@ -58,7 +58,7 @@ export function Editor({ client, files, hidden, onConsulted }: Props) {
 
   useEffect(() => { localStorage.setItem(STORAGE_KEY, texts[SCRATCH] ?? ""); }, [texts]);
 
-  // après un redémarrage de Prolog, on reconsulte ce qui l'avait été
+  // after a Prolog restart, reconsult what had been consulted
   const lastReady = useRef(status);
   useEffect(() => {
     if (status.state !== "ready" || status === lastReady.current) return;

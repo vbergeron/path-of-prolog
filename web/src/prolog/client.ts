@@ -10,7 +10,7 @@ export type Status =
 
 interface Pending { resolve: (json: string) => void; reject: (e: Error) => void }
 
-/** Client du worker Prolog : une file de requêtes, redémarrable. */
+/** Prolog worker client: a request queue, restartable. */
 export class PrologClient {
   private worker!: Worker;
   private seq = 0;
@@ -28,7 +28,7 @@ export class PrologClient {
     this.post({ type: "init", base: rawUrl(this.cfg, ""), tree: this.cfg.tree, glue });
   }
 
-  /** Arrête une requête trop longue : le worker est remplacé et la base rechargée. */
+  /** Stops a query that runs too long: the worker is replaced and the database reloaded. */
   restart() {
     this.worker.terminate();
     for (const p of this.pending.values()) p.reject(new Error("Query interrupted"));
@@ -72,7 +72,7 @@ export class PrologClient {
     });
   }
 
-  /** Exécute un but où la variable Out porte le résultat (JSON). */
+  /** Runs a goal where the variable Out holds the result (JSON). */
   async run<T>(goal: string): Promise<T> {
     const r = JSON.parse(await this.send((id) => ({ type: "run", id, goal }))) as
       { ok: boolean; value?: T; error?: string };
@@ -80,17 +80,17 @@ export class PrologClient {
     return r.value as T;
   }
 
-  /** Contenu d'un fichier chargé (null s'il n'existe pas). */
+  /** Contents of a loaded file (null if it does not exist). */
   async readFile(path: string): Promise<string | null> {
     return JSON.parse(await this.send((id) => ({ type: "read", id, path }))) as string | null;
   }
 
-  /** Écrit un fichier puis le (re)consulte. */
+  /** Writes a file then (re)consults it. */
   async consult(path: string, text: string): Promise<ConsultResult> {
     return JSON.parse(await this.send((id) => ({ type: "consult", id, path, text }))) as ConsultResult;
   }
 
-  /** Requête libre de la console. */
+  /** Free query from the console. */
   async query(text: string, max: number): Promise<QueryResult> {
     return JSON.parse(await this.send((id) => ({ type: "query", id, text, max }))) as QueryResult;
   }
@@ -104,7 +104,7 @@ export function useBusy(client: PrologClient): boolean {
   return useSyncExternalStore(client.subscribe, () => client.busy > 0);
 }
 
-/** Résultat d'un but, recalculé quand `goal` change (null = rien à demander). */
+/** Result of a goal, recomputed when `goal` changes (null = nothing to ask). */
 export function useGoal<T>(client: PrologClient, goal: string | null, ready: boolean) {
   const [state, setState] = useState<{ goal: string | null; value: T | null; error: string | null }>(
     { goal: null, value: null, error: null });
@@ -119,7 +119,7 @@ export function useGoal<T>(client: PrologClient, goal: string | null, ready: boo
   return state.goal === goal ? state : { goal, value: null, error: null };
 }
 
-/** Construction de termes Prolog sûrs à partir de valeurs JS. */
+/** Building safe Prolog terms from JS values. */
 export const pl = {
   str: (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`,
   atom: (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`,

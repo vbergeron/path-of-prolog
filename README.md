@@ -1,37 +1,37 @@
 # poe2-passive-tree-prolog
 
-Modèle en SWI-Prolog de l'arbre des passifs de Path of Exile 2, construit à partir de l'export officiel de Grinding Gear Games ([grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export)).
+A SWI-Prolog model of the Path of Exile 2 passive tree, built from Grinding Gear Games' official export ([grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export)).
 
-## Démarrage
+## Getting started
 
 ```sh
-swipl import_tree.pl 1.0.0              # (optionnel) régénère facts/1.0.0/
+swipl import_tree.pl 1.0.0              # (optional) regenerates facts/1.0.0/
 swipl -g run_tests -t halt tests.pl     # tests (plunit)
-swipl demo.pl                           # démonstration
+swipl demo.pl                           # demo
 ```
 
-Les faits de la version 1.0.0 sont versionnés dans `facts/1.0.0/` : les tests et la démo marchent sans réseau. `import_tree.pl` sert à les régénérer ou à importer une autre version ; c'est la seule étape qui lit le JSON. Il respecte `HTTPS_PROXY` et `SSL_CERT_FILE` s'ils sont définis. Le modèle ne charge que les fichiers de faits.
+The facts for version 1.0.0 are committed in `facts/1.0.0/`, so the tests and the demo work offline. `import_tree.pl` regenerates them or imports another version; it is the only step that reads the JSON. It honours `HTTPS_PROXY` and `SSL_CERT_FILE` when they are set. The model only loads the fact files.
 
-## Fichiers
+## Files
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
 | `import_tree.pl` | JSON → `facts/<tag>/{graph,content,rules,classes,layout}.pl` |
-| `tree.pl` | chargement des faits (`load_tree/1`), sous-ensembles (`restrict_to/2`) |
-| `passives.pl` | graphe, contexte (`ctx/3`), chemins, plan glouton |
-| `mechanics.pl` | mécaniques comme effets (`mechanic/2`), slots de choix |
-| `build.pl` | `build/4` : références effectives, points, validité, stats, `plan_build/3` |
-| `solver.pl` | choix des slots en CLP(FD) : `solve_choices/4` |
-| `model.pl` | charge tout le modèle |
-| `web/` | interface web (swipl-wasm), publiée sur GitHub Pages |
+| `tree.pl` | fact loading (`load_tree/1`), subsets (`restrict_to/2`) |
+| `passives.pl` | graph, context (`ctx/3`), paths, greedy plan |
+| `mechanics.pl` | mechanics as effects (`mechanic/2`), choice slots |
+| `build.pl` | `build/4`: effective references, points, validity, stats, `plan_build/3` |
+| `solver.pl` | CLP(FD) slot choices: `solve_choices/4` |
+| `model.pl` | loads the whole model |
+| `web/` | web interface (swipl-wasm), published on GitHub Pages |
 
-## Interface web
+## Web interface
 
-`web/` contient une interface en anglais (TypeScript, Vite, React) qui exécute le modèle dans le navigateur avec [swipl-wasm](https://github.com/SWI-Prolog/npm-swipl-wasm). Les fichiers `.pl` ne sont pas embarqués : au démarrage, un Web Worker télécharge `model.pl`, les fichiers qu'il consulte et `facts/<tag>/*.pl` depuis `raw.githubusercontent.com`, puis appelle `load_tree/1`.
+`web/` contains an interface (TypeScript, Vite, React) that runs the model in the browser with [swipl-wasm](https://github.com/SWI-Prolog/npm-swipl-wasm). The `.pl` files are not bundled: on startup, a Web Worker downloads `model.pl`, the files it consults and `facts/<tag>/*.pl` from `raw.githubusercontent.com`, then calls `load_tree/1`.
 
-- **Tree & build** : arbre interactif (zoom, déplacement), recherche par nom ou par stat, cibles, contraintes et objectif CLP(FD). Le plan (`plan_build/3`) et les choix (`solve_choices/4`) sont recalculés à chaque changement. Alt/Ctrl+clic alloue ou retire un nœud à la main. La requête Prolog équivalente est affichée.
-- **Prolog editor** (onglet du panneau gauche) : un brouillon `scratch.pl` gardé dans le navigateur, et les fichiers du modèle, modifiables et reconsultables à chaud (erreurs et warnings affichés). Les prédicats consultés sont utilisables dans la console et par le planificateur.
-- **Prolog console** : requêtes libres sur toute la base.
+- **Tree & build**: interactive tree (zoom, pan), search by name or by stat, targets, constraints and CLP(FD) objective. The plan (`plan_build/3`) and the choices (`solve_choices/4`) are recomputed on every change. Alt/Ctrl+click allocates or removes a node by hand. The equivalent Prolog query is shown.
+- **Prolog editor** (tab in the left panel): a `scratch.pl` draft kept in the browser, and the model files, editable and reconsultable on the fly (errors and warnings shown). Consulted predicates can be used in the console and by the planner.
+- **Prolog console**: free queries over the whole database.
 
 ```sh
 cd web
@@ -40,12 +40,12 @@ npm run dev        # http://localhost:5173
 npm run build      # web/dist
 ```
 
-Source de la base : `VITE_PROLOG_REPO`, `VITE_PROLOG_REF` et `VITE_TREE_TAG` au build (par défaut `vbergeron/path-of-prolog`, `main`, `1.0.0`), ou les paramètres d'URL `?repo=`, `?ref=` et `?tree=`.
-`web/src/prolog/ui.pl` est la seule partie Prolog propre à l'interface : il met les résultats en JSON.
+Database source: `VITE_PROLOG_REPO`, `VITE_PROLOG_REF` and `VITE_TREE_TAG` at build time (defaults: `vbergeron/path-of-prolog`, `main`, `1.0.0`), or the URL parameters `?repo=`, `?ref=` and `?tree=`.
+`web/src/prolog/ui.pl` is the only Prolog code specific to the interface: it turns results into JSON.
 
-Le workflow `.github/workflows/pages.yml` publie le site sur GitHub Pages à chaque push sur `main`. Le site déployé lit la base au commit même qu'il a été construit. Il faut d'abord régler *Settings → Pages → Source* sur **GitHub Actions**.
+The `.github/workflows/pages.yml` workflow publishes the site to GitHub Pages on every push to `main`. The deployed site reads the database at the very commit it was built from. *Settings → Pages → Source* must first be set to **GitHub Actions**.
 
-## Exemple
+## Example
 
 ```prolog
 ?- consult(model), load_tree('1.0.0'),
@@ -55,9 +55,9 @@ Le workflow `.github/workflows/pages.yml` publie le site sur GitHub Pages à cha
 Attrs = [40, 27, 7].
 ```
 
-## Limites
+## Limitations
 
-- Les sets d'armes ne sont pas modélisés.
-- Les attributs ne tiennent pas compte de l'équipement.
-- Seules les lignes de stat contenant un seul nombre sont additionnées (`mod/3`).
-- `plan/4` est glouton : bon, mais pas toujours optimal.
+- Weapon sets are not modelled.
+- Attributes do not take equipment into account.
+- Only stat lines containing a single number are summed (`mod/3`).
+- `plan/4` is greedy: good, but not always optimal.

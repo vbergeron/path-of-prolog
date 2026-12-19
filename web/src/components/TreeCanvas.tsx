@@ -17,7 +17,7 @@ interface Props {
   links: RawLink[];
   byId: Map<number, TreeNode>;
   hl: Highlights;
-  /** demande de centrage : change `n` pour recentrer sur le même noeud */
+  /** centring request: change `n` to recentre on the same node */
   focus?: { id: number; n: number } | null;
   labels?: "auto" | "always";
   onPick: (id: number | null, info: ClickInfo) => void;
@@ -82,7 +82,7 @@ export function TreeCanvas({ nodes, links, byId, hl, focus, labels = "auto", onP
       return x > -margin && x < w + margin && y > -margin && y < h + margin;
     };
 
-    // --- liens, par couche
+    // --- links, by layer
     const layers: { style: string; width: number; test: (a: number, b: number) => boolean }[] = [
       { style: C.link, width: 1, test: () => true },
       { style: C.linkPath, width: 2.5, test: (a, b) => (hl.path.has(a) || hl.path.has(b)) && (hl.path.has(a) || hl.alloc.has(a)) && (hl.path.has(b) || hl.alloc.has(b)) },
@@ -116,8 +116,8 @@ export function TreeCanvas({ nodes, links, byId, hl, focus, labels = "auto", onP
       ctx.stroke();
     }
 
-    // --- noeuds
-    // petits écrans : noeuds plus petits au zoom minimal
+    // --- nodes
+    // small screens: smaller nodes at minimum zoom
     const k = Math.min(Math.max(Math.min(w, h) / 800, 0.45), 1);
     const radius = (n: TreeNode) => Math.max(WORLD_R[n.kind] * scale, MIN_PX[n.kind] * k);
     radiusRef.current = radius;
@@ -162,7 +162,7 @@ export function TreeCanvas({ nodes, links, byId, hl, focus, labels = "auto", onP
             + (n.kind === "keystone" || n.kind === "start" || n.kind === "asc_start" ? 10 : 0),
         });
     }
-    // étiquettes sans chevauchement, les plus importantes d'abord
+    // labels without overlap, the most important first
     labelsToDraw.sort((a, b) => b.prio - a.prio);
     const placed: [number, number, number, number][] = [];
     for (const { t, x, y } of labelsToDraw) {
@@ -195,7 +195,7 @@ export function TreeCanvas({ nodes, links, byId, hl, focus, labels = "auto", onP
     redraw();
   }, [nodes, redraw]);
 
-  // taille du canvas
+  // canvas size
   useLayoutEffect(() => {
     const el = wrap.current, cv = canvas.current;
     if (!el || !cv) return;
@@ -217,7 +217,7 @@ export function TreeCanvas({ nodes, links, byId, hl, focus, labels = "auto", onP
   useEffect(() => { if (fitted.current !== nodes) fit(); }, [nodes, fit]);
   useEffect(() => { redraw(); }, [redraw]);
 
-  // centrage demandé
+  // requested centring
   useEffect(() => {
     if (!focus) return;
     const n = byId.get(focus.id);

@@ -1,7 +1,7 @@
 :- encoding(utf8).
-/*  Solveur CLP(FD) des choix d'un build
+/*  CLP(FD) solver for a build's choices
 
-    Requiert mechanics.pl et build.pl.
+    Requires mechanics.pl and build.pl.
 */
 :- use_module(library(clpfd)).
 :- use_module(library(lists)).
@@ -14,34 +14,34 @@
 
 /*  solve_choices(+B0, +Constraints, +Objective, -B)
 
-    B0           build sans choix (Choix ignorés)
-    Constraints  liste de  Qté >= N  |  Qté =< N
+    B0           build without choices (Choices ignored)
+    Constraints  list of  Qty >= N  |  Qty =< N
     Objective    none | max(Expr) | min(Expr)
-    Qté / Expr   str | dex | int                 attributs finaux
-                 stat(Gabarit)                   somme d'un mod (ex. "#% increased Damage")
-                 count(Option)                   nb de noeuds d'attribut sur une option
-                 combinaisons + - * avec entiers
-    Les noeuds d'attribut sont interchangeables : on résout un COMPTEUR par option,
-    puis on distribue. Les autres slots (variantes, choix multiple) ont chacun
-    une variable 1..K reliée aux valeurs par element/3.
-    Les stats sont calculées en centièmes (valeurs décimales).
+    Qty / Expr   str | dex | int                 final attributes
+                 stat(Template)                  sum of a mod (e.g. "#% increased Damage")
+                 count(Option)                   number of attribute nodes on an option
+                 combinations + - * with integers
+    Attribute nodes are interchangeable: we solve one COUNTER per option,
+    then distribute. The other slots (variants, multiple choice) each have
+    a variable 1..K tied to the values with element/3.
+    Stats are computed in hundredths (decimal values).
 */
 solve_choices(B0, Constraints, Objective, B) :-
     B0 = build(Class, Asc, Alloc, _),
     Bf = build(Class, Asc, Alloc, []),
     partition(is_slot, Alloc, SlotIds, _),
     partition(attribute_slot, SlotIds, AttrIds, OtherIds),
-    % refs fixes (hors slots)
+    % fixed refs (outside slots)
     exclude(is_slot, Alloc, FixedIds),
     maplist(effective_ref(Bf), FixedIds, FixedRefs),
-    % options d'attribut autorisées (l'activation dépend des refs fixes)
+    % allowed attribute options (activation depends on the fixed refs)
     length(AttrIds, NA),
     findall(O, ( AttrIds = [A0|_], slot_option(A0, O, _, Req),
                  fixed_requirement(Bf, FixedRefs, Req) ), Os0),
     sort(Os0, AttrOpts),
     pairs_keys_values(Counts, AttrOpts, Ns),
     Ns ins 0..NA, sum(Ns, #=, NA),
-    % autres slots
+    % other slots
     maplist(other_slot(Bf, FixedRefs), OtherIds, Slots),
     pairs_values(Slots, Vs0), maplist([V-_, V]>>true, Vs0, SVars),
     M = model(Class, FixedRefs, Counts, Slots),
@@ -71,7 +71,7 @@ objective(none, _, [ff]).
 objective(max(E), M, [max(X), ff]) :- qty(M, E, X).
 objective(min(E), M, [min(X), ff]) :- qty(M, E, X).
 
-%  qty(+Modèle, +Expr, -VarCLP)
+%  qty(+Model, +Expr, -ClpVar)
 qty(_, N, N) :- integer(N), !.
 qty(M, A + B, X) :- !, qty(M, A, XA), qty(M, B, XB), X #= XA + XB.
 qty(M, A - B, X) :- !, qty(M, A, XA), qty(M, B, XB), X #= XA - XB.
@@ -89,14 +89,14 @@ qty(M, A, X) :-
 stat_value(T, R, V) :- aggregate_all(sum(X), mod(R, X, T), S), V is round(S * 100).
 granted_value(Attr, R, V) :- ( granted(R, Attr, V) -> true ; V = 0 ).
 
-%  Somme linéaire d'une valeur par ref : fixes + compteurs + slots
+%  Linear sum of a per-ref value: fixed + counters + slots
 linear(model(_, FixedRefs, Counts, Slots), Val, X) :-
     foldl(add_fixed(Val), FixedRefs, 0, Fixed),
     foldl(add_count(Val), Counts, Fixed, E1),
     foldl(add_slot(Val), Slots, E1, Expr),
     X #= Expr.
 
-%  (prédicats auxiliaires plutôt que des lambdas : les variables CLP doivent être partagées)
+%  (helper predicates rather than lambdas: the CLP variables must be shared)
 add_fixed(Val, R, A0, A) :- call(Val, R, V), A is A0 + V.
 
 add_count(Val, O-N, E0, E) :-

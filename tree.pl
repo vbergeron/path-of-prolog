@@ -1,8 +1,8 @@
 :- encoding(utf8).
-/*  Chargement des faits déjà écrits par import_tree.pl
+/*  Loading the facts already written by import_tree.pl
 
-    ?- load_tree('1.0.0').      % consulte les fichiers de facts/1.0.0/
-    ?- restrict_to(47175, 12).  % (tests) ne garder qu'un sous-ensemble en mémoire
+    ?- load_tree('1.0.0').      % consults the files in facts/1.0.0/
+    ?- restrict_to(47175, 12).  % (tests) keep only a subset in memory
 */
 :- use_module(library(lists)).
 :- use_module(library(ordsets)).
@@ -17,16 +17,16 @@ load_tree(Tag) :-
              (   exists_file(F)
              ->  load_files(F, [if(true), silent(true)])
              ;   throw(error(existence_error(file, F),
-                             context(load_tree/1, 'lancer d\'abord : swipl import_tree.pl TAG')))
+                             context(load_tree/1, 'run first: swipl import_tree.pl TAG')))
              ) )),
     aggregate_all(count, node(_,_,_), NN),
     aggregate_all(count, link(_,_), NL),
-    print_message(informational, format("Arbre ~w chargé : ~w noeuds, ~w arêtes", [Tag, NN, NL])).
+    print_message(informational, format("Tree ~w loaded: ~w nodes, ~w edges", [Tag, NN, NL])).
 
-%% ---------------------------------------------------------------- sous-ensemble
+%% ---------------------------------------------------------------- subset
 
-%  Garde les noeuds à =< Depth sauts de Start (arbre principal),
-%  plus les ascendances dont l'entrée est conservée.
+%  Keeps the nodes within =< Depth hops of Start (main tree),
+%  plus the ascendancies whose entry is kept.
 restrict_to(Start, Depth) :-
     bfs_levels([Start], [Start], Depth, Keep0),
     findall(A, ( member(S, Keep0), asc_entry(S, AS), node_ascendancy(AS, Asc),
@@ -34,7 +34,7 @@ restrict_to(Start, Depth) :-
     ord_union(Keep0, As, Keep1), sort(Keep1, Keep),
     forall(( node(Id, _, _), \+ ord_memberchk(Id, Keep) ), drop(Id)),
     length(Keep, N),
-    print_message(informational, format("Sous-ensemble : ~w noeuds", [N])).
+    print_message(informational, format("Subset: ~w nodes", [N])).
 
 bfs_levels(_, Seen, 0, Seen) :- !.
 bfs_levels([], Seen, _, Seen) :- !.

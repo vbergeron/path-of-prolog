@@ -4,7 +4,7 @@ export type Kind =
 
 /** [id, kind, name, x, y, ascendancy|null] */
 export type RawNode = [number, Kind, string, number, number, string | null];
-/** [a, b] (droit) ou [a, b, cx, cy] (arc autour du centre du groupe) */
+/** [a, b] (straight) or [a, b, cx, cy] (arc around the group centre) */
 export type RawLink = [number, number] | [number, number, number, number];
 
 export interface ClassInfo {
@@ -105,7 +105,7 @@ export interface LoadProgress {
   done: number;
   total: number;
   bytes: number;
-  /** octets attendus au total (estimation tant que la liste des fichiers n'est pas connue) */
+  /** total expected bytes (an estimate until the file list is known) */
   totalBytes: number;
 }
 
