@@ -83,15 +83,24 @@ From a checkout: `swipl mcp/server.pl --dir=.` (uses the local files, downloads 
 |---|---|
 | `load_release` | downloads (or reuses from the cache) a release — `latest`, a tag, or a branch — and loads it; replaces what was loaded |
 | `list_releases` | the releases published on GitHub, and what is loaded |
-| `query` | runs a Prolog goal, returns up to `max_solutions` bindings (default 20) and what it printed, within `timeout` seconds (default 30) |
-| `consult` | loads helper clauses (each call replaces the previous ones) |
+| `query` | runs a Prolog goal in the sandbox, returns up to `max_solutions` bindings (default 20, at most 1000) and what it printed with `format/2`, within `timeout` seconds (default 30, at most 120) |
 | `list_files`, `read_file` | the files of the loaded release (README, model sources, facts) |
 
 `query` loads the default release on its first call. Options, after `--` (or environment variables): `--release=` (`POP_RELEASE`, default `latest`), `--tree=` (`POP_TREE`, default: the newest `facts/` version), `--repo=` (`POP_REPO`), `--cache=` (`POP_CACHE`, default `~/.cache/path-of-prolog`), `--dir=` (`POP_DIR`, a local checkout). A release is the asset `path-of-prolog-<tag>.tar.gz`, or else the source archive of the tag; while no release is published, `latest` falls back to the default branch (downloaded again on every load). Downloads honour `HTTPS_PROXY` and `SSL_CERT_FILE`; `GITHUB_TOKEN`, when set, is sent to `api.github.com` only.
 
 The `.github/workflows/release.yml` workflow runs the tests and publishes a release with its asset when a `v*` tag is pushed (`git tag v1.0.0 && git push origin v1.0.0`).
 
-`query` and `consult` run arbitrary Prolog with the rights of the `swipl` process, like a shell would: give the server to agents you would give a shell to.
+### Security
+
+Queries are treated as untrusted, always:
+
+- a query must pass [`library(sandbox)`](https://www.swi-prolog.org/pldoc/man?section=sandbox) (`safe_goal/1`): no files, processes, network, flags, threads, global variables, `listing/1` or `write/1` (`format/2` is allowed and captured);
+- module-qualified goals (`M:G`) are refused: the sandbox would let `M:assertz(...)` reach any module;
+- the facts are compiled to static code once loaded, so the database cannot be changed; what a query asserts lives in its own module, emptied after the query;
+- each query runs in its own thread with a 256 MB stack limit (which also bounds `findall/3`), and is aborted when its time is up — an abort cannot be swallowed by `catch/3`, unlike a time-limit exception;
+- release and tree names are checked before they are used in URLs and cache paths.
+
+What remains: a query can use one CPU for up to 120 s and a few hundred MB of memory. Behind a public endpoint, also limit requests per client and run the server in a container (non-root, read-only file system, no outbound network once the release is cached).
 
 ## Example
 
