@@ -38,7 +38,7 @@
 :- use_module(library(ordsets)).
 
 %  Derived once per loaded database (load_tree/1 abolishes the tables)
-:- table scope_keyword/1, skill_keywords/2.
+:- table scope_keyword/1, skill_keywords/2, stat_scope/3.
 
 %% ================================================================ keywords
 
@@ -181,9 +181,24 @@ scope_keyword(K) :-
     member(K, All).
 
 %  stat_scope(+Ref, +Template, -Scope): sorted scope keywords of a stat line
+%  A defensive line ("Armour also applies to Elemental Damage", "+8% to Fire
+%  Resistance", "... each time you've been Hit") describes no skill: scope [].
 stat_scope(Ref, Tpl, Scope) :-
-    findall(K, ( mod_tag(Ref, Tpl, K), scope_keyword(K) ), Ks),
-    sort(Ks, Scope).
+    (   defensive_template(Tpl)
+    ->  Scope = []
+    ;   findall(K, ( mod_tag(Ref, Tpl, K), scope_keyword(K) ), Ks),
+        sort(Ks, Scope)
+    ).
+
+defensive_template(T) :-
+    string_lower(T, L),
+    (   member(P, ["taken", "applies to", "been hit", "hit by", "against you", " on you", "hits you", "block"]),
+        sub_string(L, _, _, _, P)
+    ->  true
+    ;   sub_string(L, _, _, _, "resistance"),
+        \+ sub_string(L, _, _, _, "penetrat"),
+        \+ sub_string(L, _, _, _, "enem")
+    ).
 
 %  stat_applies(+Ref, +Template, +Skill): the stat line concerns the skill
 %  (a line without scope applies to every skill)

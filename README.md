@@ -24,9 +24,12 @@ The facts for version 1.0.0 are committed in `facts/1.0.0/`, so the tests and th
 | `conditions.pl` | condition language `holds/2`, shared by structure and content |
 | `passives.pl` | **structure**: graph, access (`gate/2`), context (`ctx/3`), paths, greedy plan |
 | `mechanics.pl` | **content**: replaced effects (`alternative/3`), mechanics as effects (`mechanic/2`), choice slots |
-| `build.pl` | `build/4`: effective references, points, validity, stats, `plan_build/3` |
+| `build.pl` | `build/4`: effective references, points, validity, stats, `plan_build/3` (a shortcut over the toolkit) |
 | `solver.pl` | CLP(FD) slot choices: `solve_choices/4` |
 | `skills.pl` | gems, skills, unified tags, supports, `build_skills/2` |
+| `alloc.pl` | **toolkit 1**: allocations, distances, editing (`connect`, `prune`, `reroute`), evaluation that never fails |
+| `find.pl` | **toolkit 2**: `find_nodes/2` (filters as data), `node_info/3`, `requires/3`, `dependents/3` |
+| `skillfacts.pl` | **toolkit 3**: `skill_facts/2`, `support_fit/4`, loadout, relevance of stat lines |
 | `model.pl` | loads the whole model |
 | `web/` | web interface (swipl-wasm), published on GitHub Pages |
 | `mcp/server.pl` | MCP server: downloads a release and answers Prolog queries for an agent |
@@ -101,6 +104,67 @@ Queries are treated as untrusted, always:
 - release and tree names are checked before they are used in URLs and cache paths.
 
 What remains: a query can use one CPU for up to 120 s and a few hundred MB of memory. Behind a public endpoint, also limit requests per client and run the server in a container (non-root, read-only file system, no outbound network once the release is cached).
+
+## Toolkit
+
+Granular, pure operations to build and judge a build step by step. They work on an **allocation**: a list of node Ids, main tree and ascendancy together. The context is `ctx(Class, Asc, _)` (or a class name). Each call takes milliseconds, so it fits in a `findall/3`, which matters because a sandboxed query cannot define helper predicates. An evaluation never fails silently: a slot without a choice is `unresolved(Id)` and is reported, not a failure.
+
+**Finding** (`find.pl`)
+
+| Predicate | Role |
+|---|---|
+| `find_nodes(Filters, Ids)` | filters as data: `kind(K)`, `name(T)`, `stat(T)`, `tag(Keyword)`, `tree(main\|asc\|asc(A))`, `mechanic(M)`, `allocatable`, `ctx(Ctx)`, `within(Ctx, Alloc, MaxPts)` (result sorted by distance), `not(F)`, `any(Fs)` |
+| `node_info(Ctx, Id, Info)` | name, kind, tree, cost, effect in the context, stats, tags, options, gates, mechanics, alternatives, neighbours |
+| `requires(Ctx, Id, Ids)` | nodes on every path from the tree's root to `Id` |
+| `dependents(Ctx, Id, Ids)` | nodes that can only be reached through `Id` |
+
+`tag("Shield")` finds equipped-shield lines, where `stat("Shield")` also finds Energy Shield.
+
+**Allocations** (`alloc.pl`)
+
+| Predicate | Role |
+|---|---|
+| `alloc_new(Ctx, Alloc)` | class start (+ ascendancy start) |
+| `distance(Ctx, Alloc, To, Pts, Added[, Opts])` | cheapest connection (fails if unreachable); `Opts`: `avoid(Ids)` |
+| `distances(Ctx, Alloc, Targets, Pairs[, Opts])` | one BFS for all targets: `Id-Pts`, `Id-unreachable` last |
+| `distance_matrix(Ctx, Ids, Triples)`, `reachable_within(Ctx, Alloc, Max, Pairs)` | distances between nodes, nodes at =< Max points |
+| `connect(Ctx, Alloc, To, Alloc1, Added[, Opts])` | add one connection |
+| `connect_all(Ctx, Alloc, Targets, Alloc1, Unreached[, Opts])` | greedy connection (what `plan_build/3` does) |
+| `prune(Ctx, Alloc, Keep, Alloc1)` | drop cut-off nodes and leaves not in `Keep` |
+| `disconnect(Ctx, Alloc, Id, Keep, Alloc1, Removed)` | remove a node and what only served it |
+| `alloc_dependents(Ctx, Alloc, Id, Ids)` | allocated nodes cut off if `Id` goes |
+| `marginal(Ctx, Alloc, Keep, Id, Saved[, Opts])`, `marginals/4,5` | points saved by dropping `Id`, cut-off kept nodes reconnected (can be negative) |
+| `reroute(Ctx, Alloc, Keep, Alloc1[, Opts])` | local search after the greedy plan, never more expensive |
+| `alloc_cost(Alloc, Main, Asc)` | points spent |
+| `alloc_build(Ctx, Alloc, Choices, Build)` | bridge to `build/4`, `solve_choices/4`… |
+| `alloc_issues(Ctx, Alloc, Choices, [budget(Main, Asc)], Issues)` | `build_errors/2`, grouped `missing_choices(Ids)`, `over_budget/3` |
+| `alloc_stats(Ctx, Alloc, Choices, Lines, Unresolved)` | `build_summary/2` and the slots left to choose |
+| `derived_stats(Ctx, Alloc, Choices, Derived)` | inherent bonuses of the attributes (+2 Life per Strength…) |
+
+`solve_choices/4` also takes `fix(Id, Option)`, with an option term or its label (`fix(52121, "Crusade of Faith")`).
+
+**Skills and relevance** (`skillfacts.pl`)
+
+| Predicate | Role |
+|---|---|
+| `skill_facts(X, Facts)` | from types and texts: `attack`, `strike`, `dual_wield_only`, `enters_ready_stance`, `weapon(sword)`, `inflicts(A)`, `cannot_inflict(A)`, `needs_on_target(A)`, `usage_condition`… (X: gem Id, skill Id or gem name) |
+| `support_facts(Sup, Facts)` | `boosts(inflict(A))`, `removes(inflict(A))`, `adds(usage_condition)`… |
+| `support_fit(Sup, X, Verdict, Reasons)` | `ok`, `conflict`, `useless` or `incompatible`, with reasons |
+| `weapon_conditions(Text, Conds)` | `hands(one\|two)`, `dual`, `shield`, `class(sword)`… asked by a stat line |
+| `stat_relevance(Ref, Template, Spec, Verdict)` | `applies`, `wrong_weapon(Conds)`, `needs_source(A)`, `not_for_skills(Scope)` |
+| `node_relevance(Ctx, Id, Spec, Report)`, `alloc_relevance(Ctx, Alloc, Choices, Spec, Lines)` | the same for a node, for a whole allocation |
+| `wasted_nodes(Ctx, Alloc, Choices, Spec, Ids)` | allocated nodes none of whose lines apply |
+
+`Spec` is `[loadout(Items), skills(Xs)]`, with `Items` among `one_hand(Class)`, `two_hand(Class)`, `shield`, `buckler`, `focus`, `unarmed`. Facts read from texts come from simple patterns: check a surprising one with `skill_texts_at/4`.
+
+```prolog
+?- Ctx = ctx("Duelist", "Duelist2", []), alloc_new(Ctx, A0),
+   dependents(Ctx, 7040, []),                          % nothing depends on the Chariot
+   find_nodes([kind(notable), tag("Shield"), within(Ctx, A0, 20)], Shield),
+   connect_all(Ctx, A0, [60095, 36189 | Shield], A1, []),
+   reroute(Ctx, A1, [60095, 36189 | Shield], A2, [avoid([52006, 7040])]),
+   support_fit("Incision", "Haemorrhage", V, _).        % V = useless
+```
 
 ## Example
 

@@ -172,10 +172,17 @@ with Prolog goals. Main relations: node(Id, Kind, Name), link(A, B), stat(Id, Te
 class(_, Class, Str, Dex, Int), start(Class, Node), ascendancy(Id, Class, Name), \c
 gem_named(Name, Gem), gem_main_skill(Gem, Skill), skill_keywords(Skill, Ks), \c
 gem_supports(Support, Gem), keyword(K, Term, Definition), tagged(Thing, K); \c
-builds: plan_build(Class, Options, Build), solve_choices(Build, Constraints, Objective, Build1), \c
-build_attributes(Build, Attrs), build_errors(Build, Errors). \c
-Read README.md and the model sources (model.pl, passives.pl, build.pl, skills.pl...) with read_file \c
-to learn the rest. \c
+builds: prefer the granular toolkit, on an allocation (a list of node Ids) and a context \c
+ctx(Class, Asc, []): find_nodes(Filters, Ids), node_info(Ctx, Id, Info), requires/3, dependents/3; \c
+alloc_new/2, distance/5, distances/4, connect/5, connect_all/5, prune/4, disconnect/6, marginal/5, \c
+reroute/4 (Opts: avoid(Ids)); alloc_issues/5, alloc_stats/5, derived_stats/4; \c
+skill_facts(Gem, Facts), support_fit(Support, Gem, Verdict, Reasons), \c
+alloc_relevance/5 and wasted_nodes/5 with [loadout([one_hand(sword), shield]), skills([...])]; \c
+solve_choices(Build, Constraints, Objective, Build1) (alloc_build/4 makes the Build; fix(Id, Option)). \c
+plan_build(Class, Options, Build) is a shortcut over connect_all. \c
+Read README.md (section Toolkit) and the model sources (alloc.pl, find.pl, skillfacts.pl...) with \c
+read_file to learn the rest. A query cannot define helper predicates: compose the toolkit with \c
+findall/3, aggregate_all/3 and forall/2. \c
 Queries run in a sandbox: no file, process or network access, no assert/retract on the database, \c
 no listing/1 or write/1 (use format/2).".
 

@@ -15,7 +15,8 @@
 /*  solve_choices(+B0, +Constraints, +Objective, -B)
 
     B0           build without choices (Choices ignored)
-    Constraints  list of  Qty >= N  |  Qty =< N
+    Constraints  list of  Qty >= N  |  Qty =< N  |  fix(Id, Option)
+                 (Option: an option term or its label, e.g. "Crusade of Faith")
     Objective    none | max(Expr) | min(Expr)
     Qty / Expr   str | dex | int                 final attributes
                  stat(Template)                  sum of a mod (e.g. "#% increased Damage")
@@ -62,8 +63,22 @@ other_slot(Bf, FixedRefs, Id, Id-(V-Opts)) :-
     length(Opts, K), K > 0,
     V in 1..K.
 
+post_constraint(M, fix(Id, Opt)) :- !, fix_choice(M, Id, Opt).
 post_constraint(M, Q >= N) :- !, qty(M, Q, X), scale_for(Q, N, S), X #>= S.
 post_constraint(M, Q =< N) :- !, qty(M, Q, X), scale_for(Q, N, S), X #=< S.
+
+%  fix(Id, Opt): the slot Id takes the option Opt (option term or its label)
+fix_choice(model(_, _, _, Slots), Id, Opt) :-
+    (   memberchk(Id-(V-Opts), Slots)
+    ->  (   nth1(K, Opts, O), ( O == Opt ; option_label(O, L), L == Opt )
+        ->  V #= K
+        ;   throw(error(domain_error(option_of(Id), Opt), context(solve_choices/4, _)))
+        )
+    ;   attribute_slot(Id)
+    ->  throw(error(domain_error(non_attribute_slot, Id),
+                    context(solve_choices/4, 'attribute nodes are interchangeable: use count(Option) >= N')))
+    ;   throw(error(existence_error(choice_slot, Id), context(solve_choices/4, _)))
+    ).
 
 scale_for(Q, N, S) :- ( Q = stat(_) -> S is round(N * 100) ; S = N ).
 

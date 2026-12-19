@@ -12,6 +12,7 @@
 :- use_module(library(pairs)).
 :- use_module(library(aggregate)).
 :- use_module(library(ordsets)).
+:- use_module(library(apply)).
 
 %% Adjacency
 adj(A, B) :- link(A, B).
@@ -72,14 +73,33 @@ shortest_path(Ctx0, From, To, Path) :-
 bfs(_, Frontier, To, _, P) :- memberchk(To-P, Frontier), !.
 bfs(Ctx, Frontier, To, Seen, Out) :-
     Frontier \== [],
-    findall(M-[M|P],
-            ( member(N-P, Frontier), adj(N, M),
-              \+ ord_memberchk(M, Seen), passable(Ctx, M) ),
-            Next0),
-    sort(1, @<, Next0, Next),           % a single path per node
-    pairs_keys(Next, Ms),
+    expand(Ctx, Frontier, Seen, Next, Ms),
     ord_union(Seen, Ms, Seen1),
     bfs(Ctx, Next, To, Seen1, Out).
+
+%  expand(+Ctx, +Frontier, +Seen, -Next, -Ms): the next BFS level, a single
+%  path per node. Seen is filtered once per level by merging sorted lists
+%  (ord_memberchk/2 per neighbour is linear in Seen, hence quadratic overall).
+expand(Ctx, Frontier, Seen, Next, Ms) :-
+    findall(M-[M|P], ( member(N-P, Frontier), adj(N, M) ), Next0),
+    sort(1, @<, Next0, Cand),
+    pairs_keys(Cand, Ks),
+    ord_subtract(Ks, Seen, New),
+    keep_keys(Cand, New, Next1),
+    include(passable_pair(Ctx), Next1, Next),
+    pairs_keys(Next, Ms).
+
+passable_pair(Ctx, M-_) :- passable(Ctx, M).
+
+%  keep_keys(+Pairs, +Keys, -Kept): pairs whose key is in Keys (both sorted)
+keep_keys([], _, []) :- !.
+keep_keys(_, [], []) :- !.
+keep_keys([K-V|Ps], [K2|Ks], Out) :-
+    compare(O, K, K2),
+    (   O == (=) -> Out = [K-V|Out1], keep_keys(Ps, Ks, Out1)
+    ;   O == (<) -> keep_keys(Ps, [K2|Ks], Out)
+    ;   keep_keys([K-V|Ps], Ks, Out)
+    ).
 
 %% Point cost from the start of the context's class
 points_to(Ctx, Target, Points, Path) :-
@@ -123,9 +143,10 @@ connected(S, Alloc) :-
 
 reach(_, [], R, R) :- !.
 reach(Set, Frontier, Seen, R) :-
-    findall(M, ( member(N, Frontier), adj(N, M),
-                 ord_memberchk(M, Set), \+ ord_memberchk(M, Seen) ), Ms0),
-    sort(Ms0, Ms),
+    findall(M, ( member(N, Frontier), adj(N, M) ), Ms0),
+    sort(Ms0, Ms1),
+    ord_intersection(Ms1, Set, Ms2),
+    ord_subtract(Ms2, Seen, Ms),
     ord_union(Seen, Ms, Seen1),
     reach(Set, Ms, Seen1, R).
 
@@ -146,13 +167,32 @@ plan_from(Ctx, Roots, Targets, Alloc, Points) :-
 
 plan_(_, [], A, A) :- !.
 plan_(Ctx, Targets, A0, A) :-
-    findall(L-T-P,
-            ( member(T, Targets), shortest_path(Ctx, A0, T, P), length(P, L) ),
-            Cands),
-    keysort(Cands, [_-T-P|_]),
+    nearest_target(Ctx, A0, Targets, T, P),
     append(A0, P, A1), sort(A1, A2),
     subtract(Targets, [T], Rest),
     plan_(Ctx, Rest, A2, A).
+
+%  nearest_target(+Ctx, +From, +Targets, -T, -Path): a single BFS from From,
+%  stopped at the first level holding a target; ties go to the smallest
+%  target Id (as the former keysort on L-T). Same result as one shortest_path/4 per target, without the T BFS.
+nearest_target(Ctx0, From, Targets, T, Path) :-
+    ctx_alloc(Ctx0, L0), append(L0, From, L), ctx_with_alloc(Ctx0, L, Ctx),
+    findall(F-[F], member(F, From), Frontier0),
+    sort(1, @<, Frontier0, Frontier),
+    sort(From, Seen),
+    nearest_target_(Ctx, Frontier, Targets, Seen, T, Rev), !,
+    reverse(Rev, Path).
+
+nearest_target_(_, Frontier, Targets, _, T, P) :-
+    findall(T0, ( member(T0, Targets), memberchk(T0-_, Frontier) ), [H|Ts]), !,
+    min_list_std([H|Ts], T), memberchk(T-P, Frontier).
+nearest_target_(Ctx, Frontier, Targets, Seen, T, P) :-
+    Frontier \== [],
+    expand(Ctx, Frontier, Seen, Next, Ms),
+    ord_union(Seen, Ms, Seen1),
+    nearest_target_(Ctx, Next, Targets, Seen1, T, P).
+
+min_list_std(L, M) :- msort(L, [M|_]).
 
 %% ---------- Stats (without choices) ----------
 total(Alloc, Template, Sum) :-
@@ -181,14 +221,10 @@ nearest(Ctx0, From, Goal, Path) :-
     reverse(Rev, Path).
 
 nearest_(Ctx, Frontier, Goal, Seen, P) :-
-    findall(M-[M|Q],
-            ( member(N-Q, Frontier), adj(N, M),
-              \+ ord_memberchk(M, Seen), passable(Ctx, M) ),
-            Next0),
-    sort(1, @<, Next0, Next),
+    expand(Ctx, Frontier, Seen, Next, Ms),
     (   member(M-P, Next), call(Goal, M)
     ->  true
     ;   Next \== [],
-        pairs_keys(Next, Ms), ord_union(Seen, Ms, Seen1),
+        ord_union(Seen, Ms, Seen1),
         nearest_(Ctx, Next, Goal, Seen1, P)
     ).
