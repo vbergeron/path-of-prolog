@@ -21,9 +21,9 @@ The facts for version 1.0.0 are committed in `facts/1.0.0/`, so the tests and th
 | `import_gems.pl` | RePoE JSON → `facts/<tag>/{gems,keywords}.pl` |
 | `import_common.pl` | shared by the importers: download, writing, markup and stat-line parsing |
 | `tree.pl` | fact loading (`load_tree/1`), subsets (`restrict_to/2`) |
-| `conditions.pl` | conditional parts of the tree: `gate/2`, `alternative/3`, `holds/2` |
-| `passives.pl` | graph, context (`ctx/3`), paths, greedy plan |
-| `mechanics.pl` | mechanics as effects (`mechanic/2`), choice slots |
+| `conditions.pl` | condition language `holds/2`, shared by structure and content |
+| `passives.pl` | **structure**: graph, access (`gate/2`), context (`ctx/3`), paths, greedy plan |
+| `mechanics.pl` | **content**: replaced effects (`alternative/3`), mechanics as effects (`mechanic/2`), choice slots |
 | `build.pl` | `build/4`: effective references, points, validity, stats, `plan_build/3` |
 | `solver.pl` | CLP(FD) slot choices: `solve_choices/4` |
 | `skills.pl` | gems, skills, unified tags, supports, `build_skills/2` |
@@ -60,12 +60,14 @@ The `.github/workflows/pages.yml` workflow publishes the site to GitHub Pages on
 Attrs = [40, 27, 7].
 ```
 
-## Conditional parts of the tree
+## Structure and content
 
-Some parts of the tree only exist under a condition. They all go through two rules of `conditions.pl`:
+The graph **structure** (nodes, edges, who may traverse what: `graph.pl`, `passives.pl`) is kept apart from the **content** (what a node gives: `content.pl`, `rules.pl`, `gems.pl`, `keywords.pl`, `mechanics.pl`, `skills.pl`). Paths and validity never read the content; the effects of a build never change the graph.
 
-- `gate(Id, Cond)`: node `Id` can only be traversed when `Cond` holds (other classes' starts, the nodes revealed by the Oracle's *The Unseen Path*);
-- `alternative(Id, Ref, Cond)`: node `Id` has the effect `Ref` when `Cond` holds (class overrides of the shared start areas, e.g. the Witch's *Raw Power* becomes *Raw Destruction*; Abyssal Lich overrides).
+Parts of the tree that only exist under a condition use one rule on each side:
+
+- structure, `gate(Id, Cond)`: node `Id` can only be traversed when `Cond` holds (other classes' starts, the nodes revealed by the Oracle's *The Unseen Path*);
+- content, `alternative(Id, Ref, Cond)`: node `Id` gives `Ref` instead of its own effect when `Cond` holds (class overrides of the shared start areas, e.g. the Witch's *Raw Power* becomes *Raw Destruction*; Abyssal Lich overrides).
 
 A condition is `true`, `class(C)`, `ascendancy(A)`, `allocated(Id)`, `all(L)`, `any(L)` or `not(C)`, evaluated by `holds(Ctx, Cond)` in the context of a build.
 

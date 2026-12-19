@@ -1,5 +1,5 @@
 :- encoding(utf8).
-/*  Mechanics and slots
+/*  CONTENT: alternatives, mechanics and slots
 
     Each special mechanic is a separate EFFECT, carried by a reference
     (node or effect(E)): mechanic(Ref, M). The build rules (build.pl) only
@@ -11,6 +11,18 @@
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 :- use_module(library(aggregate)).
+
+%% ================================================================ alternatives
+
+%  CONTENT replaced under a condition (conditions.pl); the graph is unchanged.
+%  alternative(?Id, ?Ref, ?Cond): node Id gives Ref instead of its own effect
+%  when Cond holds. Most specific first: ascendancy, then class.
+alternative(Id, Ref, ascendancy(A)) :- asc_override(A, Id, Ref).
+alternative(Id, Ref, class(C))      :- class_override(C, Id, Ref).
+
+%  base_ref(+Ctx, +Id, -Ref): what node Id gives in the context
+base_ref(Ctx, Id, Ref) :-
+    (   alternative(Id, R, C), holds(Ctx, C) -> Ref = R ; Ref = Id ).
 
 %% ================================================================ mechanics
 

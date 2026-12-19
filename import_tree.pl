@@ -10,12 +10,15 @@
     A "reference" Ref is either a node Id (integer) or effect(E):
     an effect that is not a tree node (skillOverrides, variantEffects).
 
+    STRUCTURE (who is connected to whom, who may traverse what)
     facts/<Tag>/graph.pl
       node(Id, Kind, Name)          Kind ∈ start|asc_start|small|notable|keystone|
                                            jewel|mastery|attribute
       link(A, B)                    undirected edge (A < B), tree and ascendancies
       asc_entry(StartId, AscStart)  class start -> ascendancy start
       node_ascendancy(Id, AscId)    jewel_slot(Id)
+      unlock_constraint(Id, Nodes, AscId|none)   keystone_radius(Id, Keystone)
+    CONTENT (what a node or an effect gives)
     facts/<Tag>/content.pl          (on Ref)
       stat(Ref, I, Text)  stat_tag(Ref, Tag)  mod(Ref, Value, Template)
       mod_tag(Ref, Template, Tag)   keyword tags of that stat line (Tag: keyword id)
@@ -24,8 +27,7 @@
     facts/<Tag>/rules.pl
       effect(E, TextId, Name)       choice(Parent, OptionNode)    variant(Id, effect(E))
       asc_override(AscId, Id, effect(E))   class_override(Class, Id, effect(E))
-      unlock_constraint(Id, Nodes, AscId|none)
-      recipe(Id, Oils)              keystone_radius(Id, Keystone)
+      recipe(Id, Oils)
     facts/<Tag>/classes.pl
       start(Class, Id)  class(Index, Name, Str, Dex, Int)
       ascendancy(AscId, Class, Name)  ascendancy_prop(AscId, Key, Value)
@@ -54,12 +56,14 @@ cli :-
     ).
 
 %  Written files and their predicates
-domain(graph,   [node/3, link/2, asc_entry/2, node_ascendancy/2, jewel_slot/1]).
+%  graph: the STRUCTURE (nodes, edges, who may traverse what);
+%  content and rules: what the nodes GIVE (stats, effects and their replacements)
+domain(graph,   [node/3, link/2, asc_entry/2, node_ascendancy/2, jewel_slot/1,
+                 unlock_constraint/3, keystone_radius/2]).
 domain(content, [stat/3, stat_tag/2, mod/3, mod_tag/3, flag/2, granted/3, granted_skill/2,
                  granted_skill_stat/2, flavour/2, prop/3]).
 domain(rules,   [effect/3, choice/2, variant/2, asc_override/3, class_override/3,
-                 unlock_constraint/3,
-                 recipe/2, keystone_radius/2]).
+                 recipe/2]).
 domain(classes, [start/2, class/5, ascendancy/3, ascendancy_prop/3]).
 domain(layout,  [group/3, group_orbit/2, node_orbit/4, pos/3, arc/3, tree_info/2]).
 
