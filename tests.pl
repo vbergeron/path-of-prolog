@@ -1,5 +1,5 @@
 :- encoding(utf8).
-/*  Tests du modèle sur les faits figés de facts/1.0.0/
+/*  Model tests on the frozen facts in facts/1.0.0/
         swipl -g run_tests -t halt tests.pl
 */
 :- use_module(library(plunit)).
@@ -26,7 +26,7 @@ test(override_is_effect) :-
 test(warrior_shockwaves) :-
     points_to("Warrior", 1087, 12, _).
 test(other_class_start_blocked, [fail]) :-
-    points_to("Warrior", 50986, _, _).            % départ du Duelist
+    points_to("Warrior", 50986, _, _).            % Duelist start
 test(oracle_hidden_needs_unseen_path, [fail]) :-
     once(unlock_constraint(H, _, "Druid1")),
     points_to("Druid", H, _, _).
@@ -79,8 +79,8 @@ test(pathfinder_damage) :-
     plan_build("Ranger", [asc("Ranger3"), asc_targets([46454])], B0),
     B0 = build(_, _, Al0, _),
     start("Ranger", S),
-    nearest("Ranger", [S], [I]>>node(I, attribute, _), P1),        % 1er noeud d'attribut
-    nearest("Ranger", P1, [I]>>node(I, attribute, _), P2),         % 2e
+    nearest("Ranger", [S], [I]>>node(I, attribute, _), P1),        % 1st attribute node
+    nearest("Ranger", P1, [I]>>node(I, attribute, _), P2),         % 2nd
     append(P1, P2, Main),
     append(Al0, Main, Al1), sort(Al1, Al),
     solve_choices(build("Ranger", "Ranger3", Al, []), [], max(stat("#% increased Damage")), B),

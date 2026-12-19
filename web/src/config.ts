@@ -1,7 +1,7 @@
-/*  Où trouver la base Prolog.
-    Les fichiers .pl sont téléchargés à l'exécution depuis raw.githubusercontent.com.
-    Surcharges possibles : variables VITE_* au build, ou paramètres d'URL
-    ?repo=owner/name&ref=branche-ou-sha&tree=1.0.0  */
+/*  Where to find the Prolog database.
+    The .pl files are downloaded at runtime from raw.githubusercontent.com.
+    Possible overrides: VITE_* variables at build time, or URL parameters
+    ?repo=owner/name&ref=branch-or-sha&tree=1.0.0  */
 
 const params = new URLSearchParams(window.location.search);
 

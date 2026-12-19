@@ -1,35 +1,35 @@
 :- encoding(utf8).
-/*  Import de l'arbre des passifs PoE2 -> fichiers de faits Prolog
+/*  Import of the PoE2 passive tree -> Prolog fact files
 
-    Étape à part : lit l'export officiel GGG et ÉCRIT les faits dans facts/<Tag>/.
-    Le modèle (tree.pl, passives.pl, choices.pl) ne charge que ces fichiers.
+    Separate step: reads the official GGG export and WRITES the facts to facts/<Tag>/.
+    The model (tree.pl, passives.pl, mechanics.pl, ...) only loads these files.
 
-        swipl import_tree.pl 1.0.0            % télécharge (cache) + écrit facts/1.0.0/
-        swipl import_tree.pl 1.0.0 data.json  % depuis un JSON local
+        swipl import_tree.pl 1.0.0            % downloads (cached) + writes facts/1.0.0/
+        swipl import_tree.pl 1.0.0 data.json  % from a local JSON
 
-    Une "référence" Ref est soit un Id de noeud (entier), soit effect(E) :
-    un effet qui n'est pas un noeud de l'arbre (skillOverrides, variantEffects).
+    A "reference" Ref is either a node Id (integer) or effect(E):
+    an effect that is not a tree node (skillOverrides, variantEffects).
 
     facts/<Tag>/graph.pl
       node(Id, Kind, Name)          Kind ∈ start|asc_start|small|notable|keystone|
                                            jewel|mastery|attribute
-      link(A, B)                    arête non orientée (A < B), arbre et ascendances
-      asc_entry(StartId, AscStart)  départ de classe -> départ d'ascendance
+      link(A, B)                    undirected edge (A < B), tree and ascendancies
+      asc_entry(StartId, AscStart)  class start -> ascendancy start
       node_ascendancy(Id, AscId)    jewel_slot(Id)
-    facts/<Tag>/content.pl          (sur Ref)
-      stat(Ref, I, Texte)  stat_tag(Ref, Tag)  mod(Ref, Valeur, Gabarit)
-      flag(Ref, Flag)  granted(Ref, Quoi, N)  granted_skill(Ref, Nom)
-      granted_skill_stat(Ref, Texte)  flavour(Ref, Texte)  prop(Ref, Clé, Valeur)
+    facts/<Tag>/content.pl          (on Ref)
+      stat(Ref, I, Text)  stat_tag(Ref, Tag)  mod(Ref, Value, Template)
+      flag(Ref, Flag)  granted(Ref, What, N)  granted_skill(Ref, Name)
+      granted_skill_stat(Ref, Text)  flavour(Ref, Text)  prop(Ref, Key, Value)
     facts/<Tag>/rules.pl
-      effect(E, IdTexte, Nom)       choice(Parent, OptionNoeud)   variant(Id, effect(E))
-      asc_override(AscId, Id, effect(E))   unlock_constraint(Id, Noeuds, AscId|none)
-      recipe(Id, Huiles)            keystone_radius(Id, Keystone)
+      effect(E, TextId, Name)       choice(Parent, OptionNode)    variant(Id, effect(E))
+      asc_override(AscId, Id, effect(E))   unlock_constraint(Id, Nodes, AscId|none)
+      recipe(Id, Oils)              keystone_radius(Id, Keystone)
     facts/<Tag>/classes.pl
-      start(Classe, Id)  class(Index, Nom, Str, Dex, Int)
-      ascendancy(AscId, Classe, Nom)  ascendancy_prop(AscId, Clé, Valeur)
+      start(Class, Id)  class(Index, Name, Str, Dex, Int)
+      ascendancy(AscId, Class, Name)  ascendancy_prop(AscId, Key, Value)
     facts/<Tag>/layout.pl
-      group(G, X, Y)  group_orbit(G, Orbite)  node_orbit(Id, G, Orbite, Index)
-      pos(Id, X, Y)   arc(A, B, Orbite)       tree_info(Clé, Valeur)
+      group(G, X, Y)  group_orbit(G, Orbit)  node_orbit(Id, G, Orbit, Index)
+      pos(Id, X, Y)   arc(A, B, Orbit)       tree_info(Key, Value)
 */
 :- module(import_tree, [import_tree/1, import_tree/2]).
 
@@ -52,7 +52,7 @@ cli :-
     ;   format(user_error, "usage: swipl import_tree.pl TAG [data.json]~n", []), halt(1)
     ).
 
-%  Fichiers écrits et leurs prédicats
+%  Written files and their predicates
 domain(graph,   [node/3, link/2, asc_entry/2, node_ascendancy/2, jewel_slot/1]).
 domain(content, [stat/3, stat_tag/2, mod/3, flag/2, granted/3, granted_skill/2,
                  granted_skill_stat/2, flavour/2, prop/3]).
@@ -70,7 +70,7 @@ repo_url(Tag, URL) :-
            'https://raw.githubusercontent.com/grindinggear/poe2-skilltree-export/~w/data.json',
            [Tag]).
 
-%% ================================================================ point d'entrée
+%% ================================================================ entry point
 
 import_tree(Tag) :-
     format(atom(Cache), 'poe2_tree_~w.json', [Tag]),
@@ -84,7 +84,7 @@ import_tree(Tag, File) :-
     format(atom(Dir), 'facts/~w', [Tag]),
     write_facts(Dir, Tag).
 
-%% ================================================================ chargement
+%% ================================================================ loading
 
 load_tree_file(File) :-
     setup_call_cleanup(open(File, read, In, [encoding(utf8)]),
@@ -104,7 +104,7 @@ download(URL, File) :-
         ),
         close(In)).
 
-%  Proxy (HTTPS_PROXY) et certificats (SSL_CERT_FILE) depuis l'environnement
+%  Proxy (HTTPS_PROXY) and certificates (SSL_CERT_FILE) from the environment
 http_options(Opts) :-
     (   ( getenv('HTTPS_PROXY', P) ; getenv(https_proxy, P) ),
         parse_url(P, Parts), memberchk(host(H), Parts)
@@ -131,8 +131,8 @@ import_dict(D) :-
     import_groups(D.groups),
     dict_pairs(D.nodes, _, Pairs0),
     exclude([K-_]>>(K == root), Pairs0, Pairs),
-    dict_pairs(D.skillOverrides, _, Ovs),             % effets d'abord :
-    forall(member(K-O, Ovs), ( key_id(K, E), import_effect(E, O) )),  % les variantes s'y réfèrent
+    dict_pairs(D.skillOverrides, _, Ovs),             % effects first:
+    forall(member(K-O, Ovs), ( key_id(K, E), import_effect(E, O) )),  % variants refer to them
     forall(member(K-N, Pairs), ( key_id(K, Id), import_node(D.classes, Id, N) )),
     forall(member(K-N, Pairs), ( key_id(K, Id), import_edges(Id, N) )),
     forall(member(J, D.jewelSlots), assertz(jewel_slot(J))),
@@ -144,7 +144,7 @@ report :-
     aggregate_all(count, node_ascendancy(_,_), NA),
     aggregate_all(count, effect(_,_,_), NE),
     print_message(informational,
-        format("Arbre importé : ~w noeuds (~w d'ascendance), ~w arêtes, ~w effets alternatifs",
+        format("Tree imported: ~w nodes (~w in ascendancies), ~w edges, ~w alternative effects",
                [NN, NA, NL, NE])).
 
 import_meta(D) :-
@@ -159,10 +159,10 @@ import_classes(Classes) :-
 import_ascendancy(Class, A) :-
     ( get_dict(name, A, Name), Name \== null -> true ; Name = "" ),
     assertz(ascendancy(A.id, Class, Name)),
-    dict_pairs(A, _, APs),                      % ordre des clés stable
+    dict_pairs(A, _, APs),                      % stable key order
     forall(( member(K-V0, APs), \+ memberchk(K, [id, name, overridePairs]), V0 \== null ),
            ( plain_value(V0, V), assertz(ascendancy_prop(A.id, K, V)) )),
-    %  overridePairs : {noeud: effet} -> asc_override(Asc, Noeud, effect(E))
+    %  overridePairs: {node: effect} -> asc_override(Asc, Node, effect(E))
     (   get_dict(overridePairs, A, OP), is_dict(OP)
     ->  dict_pairs(OP, _, Ps),
         forall(member(K-E, Ps), ( key_id(K, Id), assertz(asc_override(A.id, Id, effect(E))) ))
@@ -180,7 +180,7 @@ key_id(K, Id) :- atom(K), !, atom_number(K, Id).
 key_id(K, Id) :- string(K), !, number_string(Id, K).
 key_id(K, K).
 
-%% ---------------------------------------------------------------- noeuds
+%% ---------------------------------------------------------------- nodes
 
 import_node(Classes, Id, N) :-
     kind(N, Kind),
@@ -208,7 +208,7 @@ import_node(Classes, Id, N) :-
            ( E = VE.effect,
              assertz(variant(Id, effect(E))),
              (   effect(E, _, _)
-             ->  true                       % déjà décrit dans skillOverrides
+             ->  true                       % already described in skillOverrides
              ;   assertz(effect(E, "", "")),
                  import_content(effect(E), VE)
              ) )),
@@ -223,7 +223,7 @@ kind(N, notable)   :- get_dict(isNotable, N, true), !.
 kind(N, attribute) :- get_dict(isGenericAttribute, N, true), !.
 kind(_, small).
 
-%  Arêtes : out/in réunis ; un lien arbre <-> ascendance devient asc_entry/2
+%  Edges: out/in merged; a tree <-> ascendancy link becomes asc_entry/2
 import_edges(Id, N) :-
     forall(( member(F, [out, in]), get_dict(F, N, Os), member(O, Os),
              O \== "root", key_id(O, B), B \== Id, node(B, _, _) ),
@@ -243,7 +243,7 @@ add_edge(A, B) :-
 
 asc_side(Id, S) :- ( node_ascendancy(Id, A) -> S = A ; S = main ).
 
-%% ---------------------------------------------------------------- effets
+%% ---------------------------------------------------------------- effects
 
 import_effect(E, O) :-
     ( get_dict(id, O, SId) -> true ; SId = "" ),
@@ -253,7 +253,7 @@ import_effect(E, O) :-
     ( get_dict(ascendancyId, O, A) -> assertz(prop(effect(E), ascendancy, A)) ; true ),
     import_content(effect(E), O).
 
-%% ---------------------------------------------------------------- contenu commun
+%% ---------------------------------------------------------------- shared content
 
 import_content(Ref, N) :-
     ( get_dict(stats, N, Stats) -> true ; Stats = [] ),
@@ -316,7 +316,7 @@ clean_text(Raw, Text, Tags) :-
 
 %% ================================================================ DCG
 
-%  "[Hit|Hits] against you" -> texte "Hits against you", tags ["Hit"]
+%  "[Hit|Hits] against you" -> text "Hits against you", tags ["Hit"]
 markup(Out, Tags) --> "[", string_without(`|]`, A), tag_rest(A, Disp), !,
     { string_codes(T, A), append(Disp, Rest, Out), Tags = [T|Ts] },
     markup(Rest, Ts).
@@ -329,7 +329,7 @@ markup([], []) --> [].
 tag_rest(_, D) --> "|", string_without(`]`, D), "]".
 tag_rest(A, A) --> "]".
 
-%  Une ligne avec exactement un nombre -> valeur + gabarit "#"
+%  A line with exactly one number -> value + template "#"
 one_number(Cs, V, Tpl) :-
     phrase(numbers(Ns, TplCs), Cs),
     Ns = [V],
@@ -343,19 +343,19 @@ number_tok(N) --> digits1(I), ( ".", digits1(F) -> { append(I, [0'.|F], Ds) } ; 
     { number_codes(N, Ds) }.
 digits1([D|T]) --> digit(D), digits(T).
 
-%% ================================================================ écriture
+%% ================================================================ writing
 
 write_facts(Dir, Tag) :-
     make_directory_path(Dir),
     forall(domain(Name, Preds),
            ( format(atom(File), '~w/~w.pl', [Dir, Name]),
              write_domain(File, Tag, Name, Preds) )),
-    print_message(informational, format("Faits écrits dans ~w/", [Dir])).
+    print_message(informational, format("Facts written to ~w/", [Dir])).
 
 write_domain(File, Tag, Name, Preds) :-
     setup_call_cleanup(open(File, write, Out, [encoding(utf8)]),
         ( format(Out, ":- encoding(utf8).~n", []),
-          format(Out, "%  Arbre des passifs PoE2 ~w — ~w (généré par import_tree.pl, ne pas éditer)~n~n",
+          format(Out, "%  PoE2 passive tree ~w — ~w (generated by import_tree.pl, do not edit)~n~n",
                  [Tag, Name]),
           forall(member(P, Preds), format(Out, ":- dynamic ~q.~n", [P])),
           nl(Out),
@@ -364,6 +364,6 @@ write_domain(File, Tag, Name, Preds) :-
                    forall(H, portray_clause(Out, H)) )) ),
         close(Out)).
 
-%  Un dict imbriqué devient une liste Clé-Valeur triée (terme ordinaire, stable)
+%  A nested dict becomes a sorted Key-Value list (plain, stable term)
 plain_value(V, Ps) :- is_dict(V), !, dict_pairs(V, _, Ps).
 plain_value(V, V).

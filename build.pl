@@ -1,14 +1,14 @@
 :- encoding(utf8).
-/*  Builds : références effectives, effets actifs, points, validité, stats, plan
+/*  Builds: effective references, active effects, points, validity, stats, plan
 
-    Un build :  build(Classe, Asc, Alloc, Choix)
-      Asc    Id d'ascendance ou none
-      Alloc  Ids alloués (arbre principal + ascendance)
-      Choix  liste Noeud-Option pour chaque noeud à choix alloué
-             (attributs : strength|dexterity|intelligence|damage|defences|cost_efficiency ;
-              variantes : effect(E) ; choix multiple : Id du noeud option)
+    A build:  build(Class, Asc, Alloc, Choices)
+      Asc      ascendancy Id or none
+      Alloc    allocated Ids (main tree + ascendancy)
+      Choices  list of Node-Option for each allocated choice node
+               (attributes: strength|dexterity|intelligence|damage|defences|cost_efficiency;
+                variants: effect(E); multiple choice: Id of the option node)
 
-    Requiert passives.pl et mechanics.pl. Pas de sets d'armes pour l'instant.
+    Requires passives.pl and mechanics.pl. No weapon sets for now.
 */
 :- use_module(library(lists)).
 :- use_module(library(apply)).
@@ -22,7 +22,7 @@
 build_parts(build(_, _, Alloc, _), Main, AscPart) :-
     partition([I]>>node_ascendancy(I, _), Alloc, AscPart, Main).
 
-%  Référence effective d'un noeud : remplacement d'ascendance, puis choix
+%  Effective reference of a node: ascendancy override, then choice
 effective_ref(build(_, Asc, _, Choices), Id, Ref) :-
     ( asc_override(Asc, Id, R0) -> true ; R0 = Id ),
     (   is_slot(Id)
@@ -34,7 +34,7 @@ build_refs(B, Refs) :-
     B = build(_, _, Alloc, _),
     maplist(effective_ref(B), Alloc, Refs).
 
-%  Effets actifs (les options d'un slot ne s'activent pas elles-mêmes)
+%  Active effects (a slot's options do not activate themselves)
 active(B, M) :-
     build_refs(B, Refs),
     member(R, Refs), mechanic(R, M).
@@ -42,7 +42,7 @@ active(build(_, Asc, _, _), ascendancy(Asc)) :- Asc \== none.
 
 %% ---------------------------------------------------------------- points
 
-%  Points dépensés : arbre principal et ascendance séparés
+%  Points spent: main tree and ascendancy separately
 build_points(B, MainPts, AscPts) :-
     build_parts(B, Main, AscPart),
     maplist(effective_ref(B), Main, MainRefs),
@@ -54,21 +54,21 @@ pairs_cost(Ids, Refs, P) :- foldl(add_cost, Ids, Refs, 0, P).
 
 add_cost(I, R, A0, A) :- cost(I, C0), ( mechanic(R, free) -> C = 0 ; C = C0 ), A is A0 + C.
 
-%  Budget : base + points accordés par les effets actifs
+%  Budget: base + points granted by active effects
 build_budget(B, Base, Budget) :-
     aggregate_all(sum(N), active(B, passive_points(N)), Extra),
     Budget is Base + Extra.
 
-%% ---------------------------------------------------------------- validité
+%% ---------------------------------------------------------------- validity
 
-%  valid_build(+B)  ;  valid_build(+B, +BaseMain, +BaseAsc) vérifie aussi les budgets
+%  valid_build(+B)  ;  valid_build(+B, +BaseMain, +BaseAsc) also checks the budgets
 valid_build(B) :- build_errors(B, []).
 valid_build(B, BaseMain, BaseAsc) :-
     build_errors(B, []),
     build_points(B, MP, AP), build_budget(B, BaseMain, Budget),
     MP =< Budget, AP =< BaseAsc.
 
-%  build_errors(+B, -Erreurs) : liste des problèmes (vide si valide)
+%  build_errors(+B, -Errors): list of problems (empty if valid)
 build_errors(B, Errors) :-
     findall(E, build_error(B, E), Errors).
 
@@ -128,7 +128,7 @@ attr_increase(Refs, Attr, Inc, Less) :-
     aggregate_all(sum(V), (member(R, Refs), ( mod(R, V, Spec) ; mod(R, V, "#% increased Attributes") )), Inc),
     aggregate_all(sum(V), (member(R, Refs), mod(R, V, "#% less Attributes")), Less).
 
-%  Valeur finale (approximation : flat * (1+inc) * (1-less), arrondi bas, sans équipement)
+%  Final value (approximation: flat * (1+inc) * (1-less), rounded down, no equipment)
 build_attribute(B, Attr, Final) :-
     B = build(Class, _, _, _),
     build_refs(B, Refs),
@@ -140,15 +140,15 @@ build_attribute(B, Attr, Final) :-
 build_attributes(B, Vals) :-
     attributes_list(As), maplist(build_attribute(B), As, Vals).
 
-%% ================================================================ plan d'un build
+%% ================================================================ planning a build
 
-/*  plan_build(+Classe, +Options, -B0)
-    Options :
-      asc(Asc)            ascendance (défaut none)
-      asc_targets(Ids)    cibles dans l'ascendance (défaut [])
-      targets(Ids)        cibles dans l'arbre principal (défaut [])
-    L'ascendance est planifiée d'abord (ses effets peuvent déverrouiller des
-    noeuds de l'arbre), puis l'arbre dans ce contexte. B0 n'a pas encore de choix.
+/*  plan_build(+Class, +Options, -B0)
+    Options:
+      asc(Asc)            ascendancy (default none)
+      asc_targets(Ids)    targets in the ascendancy (default [])
+      targets(Ids)        targets in the main tree (default [])
+    The ascendancy is planned first (its effects may unlock tree nodes),
+    then the tree in that context. B0 has no choices yet.
 */
 plan_build(Class, Options, build(Class, Asc, Alloc, [])) :-
     option(asc(Asc), Options, none),

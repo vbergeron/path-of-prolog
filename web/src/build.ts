@@ -44,7 +44,7 @@ export interface BuildSpec {
   objective: Objective;
 }
 
-/** But équivalent avec les prédicats du modèle (affiché, copiable dans la console). */
+/** Equivalent goal using the model's predicates (shown, can be copied into the console). */
 export function modelGoal(s: BuildSpec, alloc?: number[]): string {
   const head = alloc
     ? `B0 = build(${pl.str(s.cls)}, ${ascTerm(s.asc)}, ${pl.ints(alloc)}, [])`

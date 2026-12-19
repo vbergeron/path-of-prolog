@@ -3,9 +3,9 @@ import react from "@vitejs/plugin-react";
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-/*  Tailles des fichiers .pl du dépôt, connues au build : la barre de
-    chargement avance en octets. Le site déployé télécharge ces fichiers au
-    commit même qui a été construit, les tailles sont donc exactes. */
+/*  Sizes of the repository's .pl files, known at build time: the loading
+    bar advances in bytes. The deployed site downloads these files at the
+    very commit that was built, so the sizes are exact. */
 function prologSizes(root: string): Record<string, number> {
   const sizes: Record<string, number> = {};
   const walk = (dir: string, rel: string) => {
@@ -20,7 +20,7 @@ function prologSizes(root: string): Record<string, number> {
   return sizes;
 }
 
-// base relative : fonctionne sur https://<user>.github.io/<repo>/ comme en local
+// relative base: works on https://<user>.github.io/<repo>/ as well as locally
 export default defineConfig({
   base: "./",
   plugins: [react()],

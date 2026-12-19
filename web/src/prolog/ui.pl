@@ -1,9 +1,9 @@
 :- encoding(utf8).
-/*  Pont entre l'interface web et le modèle (chargé après model.pl et load_tree/1)
+/*  Bridge between the web interface and the model (loaded after model.pl and load_tree/1)
 
-    Tous les prédicats ui_* produisent un terme JSON (dicts, listes, nombres,
-    chaînes) que ui_run/2 sérialise. Les termes Prolog (effect(E), erreurs...)
-    sont transmis sous forme de texte.
+    Every ui_* predicate produces a JSON term (dicts, lists, numbers,
+    strings) that ui_run/2 serialises. Prolog terms (effect(E), errors...)
+    are passed on as text.
 */
 :- use_module(library(json)).
 :- use_module(library(lists)).
@@ -12,9 +12,9 @@
 :- use_module(library(aggregate)).
 :- use_module(library(pairs)).
 
-%% ================================================================ exécution
+%% ================================================================ execution
 
-%  ui_run(+Texte, -Json)  Texte est un but où la variable Out porte le résultat
+%  ui_run(+Text, -Json)  Text is a goal where the variable Out holds the result
 ui_run(Text, Json) :-
     catch(ui_run_(Text, R), E, ( ui_error_text(E, Msg), R = _{ok:false, error:Msg} )),
     atom_json_dict(Json, R, [width(0)]).
@@ -36,7 +36,7 @@ message_to_codes(E, Codes) :-
 
 %% ================================================================ console
 
-%  ui_query(+Texte, +Max, -Json) : jusqu'à Max solutions, sortie capturée
+%  ui_query(+Text, +Max, -Json): up to Max solutions, output captured
 ui_query(Text, Max, Json) :-
     catch(ui_query_(Text, Max, R), E, ( ui_error_text(E, Msg), R = _{ok:false, error:Msg, output:""} )),
     atom_json_dict(Json, R, [width(0)]).
@@ -58,12 +58,12 @@ ui_query_(Text, Max, R) :-
     ).
 
 binding_dicts(Vs0, L) :-
-    exclude([_=V]>>var(V), Vs0, Vs),            % variables restées libres : non affichées
+    exclude([_=V]>>var(V), Vs0, Vs),            % variables left unbound: not shown
     maplist(binding_dict, Vs, L).
 binding_dict(N=V, _{name:N, value:S}) :-
     format(string(S), "~W", [V, [quoted(true), portray(true), max_depth(60), spacing(next_argument)]]).
 
-%% ================================================================ arbre
+%% ================================================================ tree
 
 ui_tree(_{nodes:Ns, links:Ls, classes:Cs, ascendancies:As}) :-
     findall([Id, K, Name, X, Y, A],
@@ -79,13 +79,13 @@ ui_tree(_{nodes:Ns, links:Ls, classes:Cs, ascendancies:As}) :-
             ( ascendancy(Id, C, N), N \== "", once(asc_graph(Id, G)) ),
             As).
 
-%  Lien droit [A,B] ou arc autour du centre du groupe [A,B,Cx,Cy]
+%  Straight link [A,B] or arc around the group centre [A,B,Cx,Cy]
 link_json(A, B, [A, B, Cx, Cy]) :-
     node_orbit(A, G, O, _), O > 0, node_orbit(B, G, O, _),
     group(G, Cx, Cy), !.
 link_json(A, B, [A, B]).
 
-%% ================================================================ noeuds
+%% ================================================================ nodes
 
 ui_node(Id, D) :-
     node(Id, K, Name),
@@ -111,8 +111,8 @@ ref_stats(Ref, Stats) :- findall(S, stat(Ref, _, S), Stats).
 req_text(none, null) :- !.
 req_text(R, S) :- term_string(R, S).
 
-%  ui_search(+Classe, +Texte, +Max, -L) : par nom, puis par texte de stat
-%  (insensible à la casse) ; ascendances limitées à celles de la classe
+%  ui_search(+Class, +Text, +Max, -L): by name, then by stat text
+%  (case-insensitive); ascendancies limited to those of the class
 ui_search(Class, Text, Max, L) :-
     string_lower(Text, T),
     findall(Rank-Id, ( search_hit(T, Id, Rank), class_node(Class, Id) ), Hits0),
@@ -131,7 +131,7 @@ class_node(Class, Id) :-
     ;   \+ ( node(Id, start, _), \+ start(Class, Id) )
     ).
 
-%  Rang : type de noeud d'abord, puis qualité de la correspondance
+%  Rank: node kind first, then match quality
 search_hit(T, Id, R) :-
     node(Id, K, N), K \== attribute, K \== mastery,
     string_lower(N, LN),
@@ -149,10 +149,10 @@ kind_rank(jewel, 2).
 kind_rank(small, 3).
 kind_rank(_, 4).
 
-%% ================================================================ chemins
+%% ================================================================ paths
 
-%  ui_path(+Classe, +Asc, +Alloc, +Cible, -D) : chemin le plus court pour
-%  ajouter Cible au build (depuis l'allocation, ou le départ si vide)
+%  ui_path(+Class, +Asc, +Alloc, +Target, -D): shortest path to add
+%  Target to the build (from the allocation, or from the start if empty)
 ui_path(Class, Asc, Alloc, Target, _{path:Path, points:P}) :-
     partition(asc_node, Alloc, AscAl, Main),
     (   asc_node(Target)
@@ -167,14 +167,14 @@ ui_path(Class, Asc, Alloc, Target, _{path:Path, points:P}) :-
     exclude(in_list(Alloc), Path0, Path),
     alloc_points(Path, P).
 
-%  (prédicats auxiliaires plutôt que des lambdas : une variable répétée dans
-%  plusieurs lambdas d'une même clause y serait partagée)
+%  (helper predicates rather than lambdas: a variable repeated in several
+%  lambdas of the same clause would be shared between them)
 asc_node(I) :- node_ascendancy(I, _).
 in_list(L, X) :- memberchk(X, L).
 
 %% ================================================================ builds
 
-%  ui_plan(+Classe, +Asc, +Cibles, +CiblesAsc, +Contraintes, +Objectif, -D)
+%  ui_plan(+Class, +Asc, +Targets, +AscTargets, +Constraints, +Objective, -D)
 ui_plan(Class, Asc, Targets, AscTargets, Cs, Obj, D) :-
     (   plan_build(Class, [asc(Asc), asc_targets(AscTargets), targets(Targets)], B0)
     ->  B0 = build(_, _, Alloc, _),
@@ -182,7 +182,7 @@ ui_plan(Class, Asc, Targets, AscTargets, Cs, Obj, D) :-
     ;   D = _{planned:false}
     ).
 
-%  ui_solve(+Classe, +Asc, +Alloc, +Contraintes, +Objectif, -D)
+%  ui_solve(+Class, +Asc, +Alloc, +Constraints, +Objective, -D)
 ui_solve(Class, Asc, Alloc0, Cs, Obj, D) :-
     sort(Alloc0, Alloc),
     B0 = build(Class, Asc, Alloc, []),
@@ -209,18 +209,18 @@ build_report(B, Solved, D) :-
           main_points:MP, asc_points:AP, extra_points:Extra,
           attributes:_{str:S, dex:Dx, int:I}, effects:Ms, summary:Sum}.
 
-%% ================================================================ ascendances
+%% ================================================================ ascendancies
 
 ui_asc_notables(Asc, L) :-
     findall(_{id:Id, name:N, points:P}, asc_notable(Asc, Id, N, P), L0),
     sort(points, @=<, L0, L).
 
-%  Gabarits de stats additionnables (pour stat(Gabarit) du solveur)
+%  Summable stat templates (for the solver's stat(Template))
 ui_templates(L) :- setof(T, R^V^mod(R, V, T), L).
 
-%% ================================================================ éditeur
+%% ================================================================ editor
 
-%  ui_consult(+Fichier, -Json) : (re)consulte un fichier, avec ses erreurs et warnings
+%  ui_consult(+File, -Json): (re)consults a file, with its errors and warnings
 :- dynamic ui_capturing/0, ui_msg/2.
 :- multifile user:message_hook/3.
 

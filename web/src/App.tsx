@@ -33,7 +33,7 @@ export default function App() {
 
   const [tab, setTab] = useState<"tree" | "console">("tree");
   const [leftTab, setLeftTab] = useState<"build" | "editor">("build");
-  const [generation, setGeneration] = useState(0); // incrémenté quand du code est reconsulté
+  const [generation, setGeneration] = useState(0); // incremented when code is reconsulted
   const [tree, setTree] = useState<TreeModel | null>(null);
   const [templates, setTemplates] = useState<string[]>([]);
   const [treeError, setTreeError] = useState<string | null>(null);
@@ -47,7 +47,7 @@ export default function App() {
   // ---------------------------------------------------------------- build
   const [spec, setSpec] = useState<BuildSpec>({ ...EXAMPLE, targets: [], constraints: [], objective: { kind: "none", qty: newQty() } });
   const [auto, setAuto] = useState(true);
-  const [manual, setManual] = useState<number[] | null>(null); // allocation éditée à la main
+  const [manual, setManual] = useState<number[] | null>(null); // allocation edited by hand
   const [report, setReport] = useState<BuildReport | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
   const [lastGoal, setLastGoal] = useState<{ spec: BuildSpec; alloc?: number[] } | null>(null);
@@ -81,7 +81,7 @@ export default function App() {
       `${constraintsTerm(s.constraints)}, ${objectiveTerm(s.objective)}, Out)`, s, a);
   }, [runReport]);
 
-  // recalcul automatique : plan depuis les cibles, ou re-résolution de l'allocation manuelle
+  // automatic recomputation: plan from the targets, or re-solve the manual allocation
   useEffect(() => {
     if (!ready || !auto) return;
     const t = setTimeout(() => {
@@ -124,7 +124,7 @@ export default function App() {
     setSpec((s) => ({ ...s, targets: [], ascTargets: [] }));
   };
 
-  // ---------------------------------------------------------------- sélection
+  // ---------------------------------------------------------------- selection
   const [selected, setSelected] = useState<number | null>(null);
   const [focus, setFocus] = useState<{ id: number; n: number } | null>(null);
   const [hits, setHits] = useState<Set<number>>(EMPTY);
@@ -133,7 +133,7 @@ export default function App() {
     setSelected(id);
     const n = tree?.byId.get(id);
     if (n?.asc && tree && (!asc || asc.graph !== n.asc)) {
-      // noeud d'une autre ascendance de la classe : on bascule dessus
+      // node of another ascendancy of the class: switch to it
       const a = [...tree.ascendancies.values()].find((x) => x.graph === n.asc && x.class === spec.cls);
       if (a) changeAsc(a.id);
     }
@@ -167,7 +167,7 @@ export default function App() {
     selectNode(id);
   };
 
-  // ---------------------------------------------------------------- surbrillances
+  // ---------------------------------------------------------------- highlights
   const pathSet = useMemo(() => new Set(pathInfo.value?.path ?? []), [pathInfo.value]);
   const hl: Highlights = useMemo(() => ({
     alloc: new Set(alloc.length ? alloc : cls ? [cls.start] : []),

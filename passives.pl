@@ -1,10 +1,10 @@
 :- encoding(utf8).
-/*  Modèle de l'arbre des passifs PoE2 — graphe et chemins
-    Les faits viennent de facts/<Tag>/ (tree.pl : load_tree/1).
+/*  PoE2 passive tree model — graph and paths
+    Facts come from facts/<Tag>/ (tree.pl: load_tree/1).
 
-    Un contexte Ctx est soit une Classe (chaîne), soit ctx(Classe, Asc, Alloués) :
-    il décide quels noeuds sont traversables (départs des autres classes,
-    noeuds à déverrouiller comme ceux de The Unseen Path de l'Oracle).
+    A context Ctx is either a Class (string) or ctx(Class, Asc, Allocated):
+    it decides which nodes can be traversed (other classes' starts,
+    nodes to unlock such as those of the Oracle's The Unseen Path).
 */
 
 :- use_module(library(lists)).
@@ -12,11 +12,11 @@
 :- use_module(library(aggregate)).
 :- use_module(library(ordsets)).
 
-%% Adjacence
+%% Adjacency
 adj(A, B) :- link(A, B).
 adj(A, B) :- link(B, A).
 
-%% Contexte
+%% Context
 ctx_class(ctx(C, _, _), C) :- !.
 ctx_class(C, C).
 ctx_asc(ctx(_, A, _), A) :- !.
@@ -25,8 +25,8 @@ ctx_alloc(ctx(_, _, L), L) :- !.
 ctx_alloc(_, []).
 ctx_with_alloc(Ctx, L, ctx(C, A, L)) :- ctx_class(Ctx, C), ctx_asc(Ctx, A).
 
-%  Un noeud est traversable s'il n'est pas le départ d'une autre classe
-%  et si ses conditions de déverrouillage sont remplies dans le contexte.
+%  A node can be traversed if it is not another class's start
+%  and its unlock conditions are met in the context.
 passable(Ctx, Id) :-
     ctx_class(Ctx, Class),
     \+ ( node(Id, start, _), \+ start(Class, Id) ),
@@ -40,23 +40,23 @@ unlocked(Ctx, Id) :-
     ;   true
     ).
 
-%  Une ascendance "b" (Abyssal Lich) compte comme celle dont elle réutilise le graphe
+%  A "b" ascendancy (Abyssal Lich) counts as the one whose graph it reuses
 asc_matches(Asc, Asc) :- !.
 asc_matches(Asc, A) :- Asc \== none, asc_graph(Asc, A).
 
-%  Graphe d'une ascendance : le sien, ou celui des noeuds qu'elle remplace
+%  Graph of an ascendancy: its own, or that of the nodes it overrides
 asc_graph(Asc, G) :-
     (   node_ascendancy(_, Asc) -> G = Asc
     ;   once(asc_override(Asc, Id, _)), node_ascendancy(Id, G)
     ).
 
-%% Coût en points d'un noeud : départs et noeuds gratuits valent 0
+%% Point cost of a node: starts and free nodes cost 0
 cost(Id, 0) :- node(Id, K, _), memberchk(K, [start, asc_start]), !.
 cost(Id, 0) :- flag(Id, isFree), !.
 cost(_, 1).
-%% ---------- Plus court chemin (BFS, coût = nombre de noeuds) ----------
-%  shortest_path(+Ctx, +From:list, +To, -Path)  From = ensemble déjà alloué
-%  Les noeuds de From sont ajoutés aux alloués du contexte (déverrouillages).
+%% ---------- Shortest path (BFS, cost = number of nodes) ----------
+%  shortest_path(+Ctx, +From:list, +To, -Path)  From = already allocated set
+%  The nodes of From are added to the context's allocated nodes (unlocks).
 shortest_path(Ctx0, From, To, Path) :-
     ctx_alloc(Ctx0, L0), append(L0, From, L), ctx_with_alloc(Ctx0, L, Ctx),
     findall(F-[F], member(F, From), Frontier),
@@ -64,7 +64,7 @@ shortest_path(Ctx0, From, To, Path) :-
     bfs(Ctx, Frontier, To, Seen, RevPath),
     reverse(RevPath, Path).
 
-%  BFS niveau par niveau : la frontière entière est développée d'un coup
+%  Level-by-level BFS: the whole frontier is expanded at once
 bfs(_, Frontier, To, _, P) :- memberchk(To-P, Frontier), !.
 bfs(Ctx, Frontier, To, Seen, Out) :-
     Frontier \== [],
@@ -72,19 +72,19 @@ bfs(Ctx, Frontier, To, Seen, Out) :-
             ( member(N-P, Frontier), adj(N, M),
               \+ ord_memberchk(M, Seen), passable(Ctx, M) ),
             Next0),
-    sort(1, @<, Next0, Next),           % un seul chemin par noeud
+    sort(1, @<, Next0, Next),           % a single path per node
     pairs_keys(Next, Ms),
     ord_union(Seen, Ms, Seen1),
     bfs(Ctx, Next, To, Seen1, Out).
 
-%% Coût en points depuis le départ de la classe du contexte
+%% Point cost from the start of the context's class
 points_to(Ctx, Target, Points, Path) :-
     ctx_class(Ctx, Class), start(Class, S),
     shortest_path(Ctx, [S], Target, Path),
     alloc_points(Path, Points).
 
-%% ---------- Ascendances ----------
-%  Chaque ascendance est un graphe séparé qui part de son noeud asc_start.
+%% ---------- Ascendancies ----------
+%  Each ascendancy is a separate graph starting at its asc_start node.
 asc_of(Class, AscId, Name) :- ascendancy(AscId, Class, Name), Name \== "".
 
 asc_start(AscId, S) :- asc_graph(AscId, G), node_ascendancy(S, G), node(S, asc_start, _).
@@ -95,16 +95,16 @@ asc_points_to(AscId, Target, Points, Path) :-
     shortest_path(ctx(Class, AscId, []), [S], Target, Path),
     alloc_points(Path, Points).
 
-%  Notables d'une ascendance avec leur coût depuis l'entrée
+%  Notables of an ascendancy with their cost from the entry
 asc_notable(AscId, Id, Name, Points) :-
     asc_graph(AscId, G),
     node_ascendancy(Id, G), node(Id, notable, Name),
     \+ flag(Id, isMultipleChoiceOption),
     asc_points_to(AscId, Id, Points, _).
 
-%% ---------- Validité d'une allocation de l'arbre principal ----------
-%  Contient le départ, est connexe, et chaque noeud est traversable
-%  dans le contexte (déverrouillages vérifiés sur l'allocation finale).
+%% ---------- Validity of a main tree allocation ----------
+%  Contains the start, is connected, and every node can be traversed
+%  in the context (unlocks checked against the final allocation).
 valid_allocation(Ctx0, Alloc) :-
     ctx_class(Ctx0, Class), start(Class, S),
     memberchk(S, Alloc),
@@ -127,10 +127,10 @@ reach(Set, Frontier, Seen, R) :-
 
 alloc_points(Alloc, P) :- aggregate_all(sum(C), (member(N, Alloc), cost(N, C)), P).
 
-%% ---------- Planification vers plusieurs cibles (glouton) ----------
-%  On relie à chaque étape la cible la plus proche de l'arbre déjà construit.
-%  Heuristique (problème de Steiner) : bonne, pas toujours optimale.
-%  plan(+Ctx, +Targets, -Alloc, -Points)  ;  plan_from(+Ctx, +Roots, ...) pour une ascendance
+%% ---------- Planning towards several targets (greedy) ----------
+%  At each step, connect the target closest to the tree built so far.
+%  Heuristic (Steiner problem): good, not always optimal.
+%  plan(+Ctx, +Targets, -Alloc, -Points)  ;  plan_from(+Ctx, +Roots, ...) for an ascendancy
 plan(Ctx, Targets, Alloc, Points) :-
     ctx_class(Ctx, Class), start(Class, S),
     plan_from(Ctx, [S], Targets, Alloc, Points).
@@ -150,7 +150,7 @@ plan_(Ctx, Targets, A0, A) :-
     subtract(Targets, [T], Rest),
     plan_(Ctx, Rest, A2, A).
 
-%% ---------- Stats (sans choix) ----------
+%% ---------- Stats (without choices) ----------
 total(Alloc, Template, Sum) :-
     aggregate_all(sum(V), (member(N, Alloc), mod(N, V, Template)), Sum).
 
@@ -163,12 +163,12 @@ notable_about(Tag, Id, Name) :-
     node(Id, Kind, Name), memberchk(Kind, [notable, keystone]),
     once(stat_tag(Id, Tag)).
 
-%% ---------- Affichage ----------
+%% ---------- Display ----------
 show_path(Path) :-
     forall(member(N, Path), ( node(N, K, Name), format("  ~w ~w (~w)~n", [N, Name, K]) )).
 
-%% ---------- Noeud le plus proche satisfaisant un but ----------
-%  nearest(+Ctx, +From, :Goal, -Path)   une seule BFS, Goal appelé avec l'Id
+%% ---------- Nearest node satisfying a goal ----------
+%  nearest(+Ctx, +From, :Goal, -Path)   a single BFS, Goal called with the Id
 nearest(Ctx0, From, Goal, Path) :-
     ctx_alloc(Ctx0, L0), append(L0, From, L), ctx_with_alloc(Ctx0, L, Ctx),
     findall(F-[F], member(F, From), Frontier),

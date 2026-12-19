@@ -5,7 +5,7 @@ export interface Graph { nodes: TreeNode[]; links: RawLink[] }
 export interface TreeModel {
   byId: Map<number, TreeNode>;
   main: Graph;
-  /** sous-graphes d'ascendance, par graphe (ex. Witch3 pour Lich et Abyssal Lich) */
+  /** ascendancy subgraphs, by graph (e.g. Witch3 for Lich and Abyssal Lich) */
   asc: Map<string, Graph>;
   classes: ClassInfo[];
   ascendancies: Map<string, AscInfo>;
@@ -30,7 +30,7 @@ export function buildModel(d: TreeData): TreeModel {
     if (!a) continue;
     (a.asc ? graphOf(a.asc) : main).links.push(l);
   }
-  // les noeuds les plus importants dessinés en dernier
+  // the most important nodes are drawn last
   const order: Record<string, number> = { mastery: 0, small: 1, attribute: 1, jewel: 2, notable: 3, keystone: 4, asc_start: 5, start: 5 };
   const sort = (g: Graph) => g.nodes.sort((p, q) => order[p.kind] - order[q.kind]);
   sort(main);

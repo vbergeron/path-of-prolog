@@ -1,6 +1,6 @@
-# Construit l'interface web (web/) et la publie sur GitHub Pages.
-# La base Prolog n'est pas embarquée : le site la télécharge depuis
-# raw.githubusercontent.com, au commit même qui a été déployé.
+# Builds the web interface (web/) and publishes it to GitHub Pages.
+# The Prolog database is not bundled: the site downloads it from
+# raw.githubusercontent.com, at the very commit that was deployed.
 name: Pages
 
 on:
