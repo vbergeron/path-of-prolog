@@ -1,0 +1,33 @@
+# Publishes a release when a tag v* is pushed:
+#   git tag v1.0.0 && git push origin v1.0.0
+# The asset path-of-prolog-<tag>.tar.gz holds the model, the facts, the MCP
+# server and the README; mcp/server.pl downloads it (load_release).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SWI-Prolog
+        run: sudo apt-get update && sudo apt-get install -y swi-prolog-nox
+      - name: Tests
+        run: swipl -g run_tests -t halt tests.pl
+      - name: Archive
+        run: |
+          git archive --format=tar.gz --prefix="path-of-prolog-${GITHUB_REF_NAME}/" \
+            -o "path-of-prolog-${GITHUB_REF_NAME}.tar.gz" "$GITHUB_REF_NAME" \
+            -- ':(glob)*.pl' facts mcp README.md
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "path-of-prolog-${GITHUB_REF_NAME}.tar.gz" \
+            --title "$GITHUB_REF_NAME" --generate-notes
