@@ -29,6 +29,7 @@ The facts for version 1.0.0 are committed in `facts/1.0.0/`, so the tests and th
 | `skills.pl` | gems, skills, unified tags, supports, `build_skills/2` |
 | `model.pl` | loads the whole model |
 | `web/` | web interface (swipl-wasm), published on GitHub Pages |
+| `mcp/server.pl` | MCP server: downloads a release and answers Prolog queries for an agent |
 
 ## Web interface
 
@@ -49,6 +50,48 @@ Database source: `VITE_PROLOG_REPO`, `VITE_PROLOG_REF` and `VITE_TREE_TAG` at bu
 `web/src/prolog/ui.pl` is the only Prolog code specific to the interface: it turns results into JSON.
 
 The `.github/workflows/pages.yml` workflow publishes the site to GitHub Pages on every push to `main`. The deployed site reads the database at the very commit it was built from. *Settings → Pages → Source* must first be set to **GitHub Actions**.
+
+## MCP server (agents)
+
+`mcp/server.pl` is a [Model Context Protocol](https://modelcontextprotocol.io) server (JSON-RPC 2.0 over stdio, SWI-Prolog only). It downloads a release of this repository, keeps it in a cache, loads the model and the facts, and lets an agent query the database. It is a single file, so it can be loaded straight from GitHub; the only prerequisites are `swipl` (≥ 9) and `tar`.
+
+```sh
+claude mcp add path-of-prolog -- swipl -q \
+  -g "use_module(library(http/http_load)),consult('https://raw.githubusercontent.com/vbergeron/path-of-prolog/main/mcp/server.pl')" \
+  -g mcp_main
+```
+
+or, for any MCP client (`.mcp.json`, `claude_desktop_config.json`…):
+
+```json
+{
+  "mcpServers": {
+    "path-of-prolog": {
+      "command": "swipl",
+      "args": ["-q",
+               "-g", "use_module(library(http/http_load)),consult('https://raw.githubusercontent.com/vbergeron/path-of-prolog/main/mcp/server.pl')",
+               "-g", "mcp_main",
+               "--", "--release=latest"]
+    }
+  }
+}
+```
+
+From a checkout: `swipl mcp/server.pl --dir=.` (uses the local files, downloads nothing).
+
+| Tool | Role |
+|---|---|
+| `load_release` | downloads (or reuses from the cache) a release — `latest`, a tag, or a branch — and loads it; replaces what was loaded |
+| `list_releases` | the releases published on GitHub, and what is loaded |
+| `query` | runs a Prolog goal, returns up to `max_solutions` bindings (default 20) and what it printed, within `timeout` seconds (default 30) |
+| `consult` | loads helper clauses (each call replaces the previous ones) |
+| `list_files`, `read_file` | the files of the loaded release (README, model sources, facts) |
+
+`query` loads the default release on its first call. Options, after `--` (or environment variables): `--release=` (`POP_RELEASE`, default `latest`), `--tree=` (`POP_TREE`, default: the newest `facts/` version), `--repo=` (`POP_REPO`), `--cache=` (`POP_CACHE`, default `~/.cache/path-of-prolog`), `--dir=` (`POP_DIR`, a local checkout). A release is the asset `path-of-prolog-<tag>.tar.gz`, or else the source archive of the tag; while no release is published, `latest` falls back to the default branch (downloaded again on every load). Downloads honour `HTTPS_PROXY` and `SSL_CERT_FILE`; `GITHUB_TOKEN`, when set, is sent to `api.github.com` only.
+
+The `.github/workflows/release.yml` workflow runs the tests and publishes a release with its asset when a `v*` tag is pushed (`git tag v1.0.0 && git push origin v1.0.0`).
+
+`query` and `consult` run arbitrary Prolog with the rights of the `swipl` process, like a shell would: give the server to agents you would give a shell to.
 
 ## Example
 
