@@ -49,7 +49,7 @@ show_build(B) :-
            [Asc, MP, AP, At, Es]),
     forall(member(Id-O, Choices),
            ( node(Id, _, N), option_label(O, Lab), format("    choice ~w ~w -> ~w~n", [Id, N, Lab]) )),
-    forall(( active(B, M), M \= choose_one(_), M \= unlocks(_) ),
+    forall(( active(B, M), M \= choose_one(_), M \= unlocks(_), M \= replaces(_, _) ),
            format("    active effect ~q~n", [M])),
     build_summary(B, Lines),
     forall(member(S-T, Lines), format("    ~w  ~w~n", [S, T])),
