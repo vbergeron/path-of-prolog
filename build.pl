@@ -19,12 +19,16 @@
 
 %% ================================================================ build
 
+build_ctx(build(Class, Asc, Alloc, _), ctx(Class, Asc, Alloc)).
+
 build_parts(build(_, _, Alloc, _), Main, AscPart) :-
     partition([I]>>node_ascendancy(I, _), Alloc, AscPart, Main).
 
-%  Effective reference of a node: ascendancy override, then choice
-effective_ref(build(_, Asc, _, Choices), Id, Ref) :-
-    ( asc_override(Asc, Id, R0) -> true ; R0 = Id ),
+%  Effective reference of a node: alternative (conditions.pl), then choice
+effective_ref(B, Id, Ref) :-
+    B = build(_, _, _, Choices),
+    build_ctx(B, Ctx),
+    base_ref(Ctx, Id, R0),
     (   is_slot(Id)
     ->  memberchk(Id-Opt, Choices), once(slot_option(Id, Opt, Ref, _))
     ;   Ref = R0

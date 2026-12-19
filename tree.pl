@@ -1,5 +1,5 @@
 :- encoding(utf8).
-/*  Loading the facts already written by import_tree.pl
+/*  Loading the facts already written by import_tree.pl and import_gems.pl
 
     ?- load_tree('1.0.0').      % consults the files in facts/1.0.0/
     ?- restrict_to(47175, 12).  % (tests) keep only a subset in memory
@@ -8,7 +8,7 @@
 :- use_module(library(ordsets)).
 :- use_module(library(aggregate)).
 
-tree_domains([graph, content, rules, classes, layout]).
+tree_domains([graph, content, rules, classes, layout, keywords, gems]).
 
 load_tree(Tag) :-
     tree_domains(Ds),
@@ -17,8 +17,10 @@ load_tree(Tag) :-
              (   exists_file(F)
              ->  load_files(F, [if(true), silent(true)])
              ;   throw(error(existence_error(file, F),
-                             context(load_tree/1, 'run first: swipl import_tree.pl TAG')))
+                             context(load_tree/1,
+                                     'run first: swipl import_tree.pl TAG; swipl import_gems.pl TAG')))
              ) )),
+    abolish_all_tables,
     aggregate_all(count, node(_,_,_), NN),
     aggregate_all(count, link(_,_), NL),
     print_message(informational, format("Tree ~w loaded: ~w nodes, ~w edges", [Tag, NN, NL])).
@@ -46,7 +48,7 @@ bfs_levels(Front, Seen, D, Keep) :-
     bfs_levels(Ms, Seen1, D1, Keep).
 
 node_keyed([ node/3, link/2, asc_entry/2, node_ascendancy/2, jewel_slot/1,
-             stat/3, stat_tag/2, mod/3, flag/2, granted/3, granted_skill/2,
+             stat/3, stat_tag/2, mod/3, mod_tag/3, flag/2, granted/3, granted_skill/2,
              granted_skill_stat/2, flavour/2, prop/3, choice/2, variant/2,
              unlock_constraint/3, recipe/2, keystone_radius/2,
              node_orbit/4, pos/3, arc/3 ]).
@@ -56,4 +58,5 @@ drop(Id) :-
     forall(member(F/A, L),
            ( functor(H, F, A), arg(1, H, Id), retractall(H) )),
     retractall(link(_, Id)), retractall(asc_entry(_, Id)), retractall(arc(_, Id, _)),
-    retractall(choice(_, Id)), retractall(start(_, Id)), retractall(asc_override(_, Id, _)).
+    retractall(choice(_, Id)), retractall(start(_, Id)), retractall(asc_override(_, Id, _)),
+    retractall(class_override(_, Id, _)).

@@ -1,2 +1,4 @@
 # Cache of the downloaded JSON (can be regenerated)
 poe2_tree_*.json
+# Cache of the downloaded game data (can be regenerated)
+poe2_data_*/

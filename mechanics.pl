@@ -18,14 +18,14 @@
 mechanic(R, free)                 :- flag(R, isFree).
 mechanic(R, passive_points(N))    :- granted(R, passive_points, N).
 mechanic(R, grants_skill(S))      :- granted_skill(R, S).
-mechanic(R, unlocks(Id))          :- unlock_constraint(Id, Ns, _), member(R, Ns).
+mechanic(R, unlocks(Id))          :- gate(Id, C), cond_allocated(C, R).
 mechanic(R, enables_attribute_option(Opt)) :-
     stat(R, _, Line), integer(R),
     string_concat("Attribute Passive Skills can instead grant ", Txt, Line),
     attribute_option(Opt, effect(E), _), stat(effect(E), 0, Txt).
 mechanic(R, choose_one(Labels))   :-
     integer(R), node(R, _, _), findall(L, slot_option(R, L, _, _), Labels), Labels \== [].
-mechanic(R, ascendancy_override(Asc, Id)) :- asc_override(Asc, Id, R).
+mechanic(R, replaces(Id, Cond))   :- alternative(Id, R, Cond).
 
 %% ================================================================ slots (choices)
 

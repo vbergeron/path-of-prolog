@@ -25,20 +25,9 @@ ctx_alloc(ctx(_, _, L), L) :- !.
 ctx_alloc(_, []).
 ctx_with_alloc(Ctx, L, ctx(C, A, L)) :- ctx_class(Ctx, C), ctx_asc(Ctx, A).
 
-%  A node can be traversed if it is not another class's start
-%  and its unlock conditions are met in the context.
-passable(Ctx, Id) :-
-    ctx_class(Ctx, Class),
-    \+ ( node(Id, start, _), \+ start(Class, Id) ),
-    unlocked(Ctx, Id).
-
-unlocked(Ctx, Id) :-
-    (   unlock_constraint(Id, Ns, A)
-    ->  ( A == none -> true ; ctx_asc(Ctx, Asc), asc_matches(Asc, A) ),
-        ctx_alloc(Ctx, L),
-        forall(member(N, Ns), memberchk(N, L))
-    ;   true
-    ).
+%  A node can be traversed if all its gates hold in the context
+%  (conditions.pl: other classes' starts, unlock constraints, ...).
+passable(Ctx, Id) :- open_in(Ctx, Id).
 
 %  A "b" ascendancy (Abyssal Lich) counts as the one whose graph it reuses
 asc_matches(Asc, Asc) :- !.

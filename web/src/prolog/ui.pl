@@ -100,8 +100,9 @@ ui_node(Id, D) :-
               ref_stats(Ref, OSt), req_text(Req, RS) ),
             Opts),
     findall(MS, ( mechanic(Id, M), M \= choose_one(_), term_string(M, MS) ), Mechs),
-    findall(U, unlock_constraint(Id, U, _), Unlocks0), append(Unlocks0, Unlocks),
-    findall(_{asc:Asc, stats:OvSt}, ( asc_override(Asc, Id, R), ref_stats(R, OvSt) ), Overrides),
+    findall(U, ( gate(Id, C), cond_allocated(C, U) ), Unlocks0), sort(Unlocks0, Unlocks),
+    findall(_{when:W, stats:OvSt},
+            ( alternative(Id, R, C), cond_text(C, W), ref_stats(R, OvSt) ), Overrides),
     D = _{id:Id, kind:K, name:Name, ascendancy:A, stats:Stats, flags:Flags,
           skills:Skills, flavour:Fl, options:Opts, mechanics:Mechs,
           requires:Unlocks, overrides:Overrides}.
@@ -205,9 +206,51 @@ build_report(B, Solved, D) :-
     sort(Ms0, Ms),
     catch(build_summary(B, Lines), _, Lines = []),
     findall(_{value:V, template:T}, member(V-T, Lines), Sum),
+    catch(ui_build_skills(B, Skills), _, Skills = []),
     D = _{planned:true, solved:Solved, alloc:Alloc, choices:Ch, errors:Es,
           main_points:MP, asc_points:AP, extra_points:Extra,
-          attributes:_{str:S, dex:Dx, int:I}, effects:Ms, summary:Sum}.
+          attributes:_{str:S, dex:Dx, int:I}, effects:Ms, summary:Sum, skills:Skills}.
+
+%  Skills granted by the build, with what each of their skills is (spell,
+%  attack, hit...), its keywords and the build's stat lines that apply to it
+ui_build_skills(B, L) :-
+    build_skills(B, Gs),
+    findall(_{name:Name, gem:GJ, level:Lv, node:Node, skills:Ss},
+            ( member(granted(G, Name, Lv, R), Gs),
+              ( G == none -> GJ = null ; GJ = G ),
+              ( integer(R) -> Node = R ; Node = null ),
+              findall(SD, ( gem_skill(G, _, S), ui_skill(B, S, SD) ), Ss) ),
+            L).
+
+ui_skill(B, S, _{id:S, name:N, is:Ps, keywords:Ks, stats:Sum}) :-
+    skill(S, N, _),
+    findall(P, skill_is(S, P), Ps),
+    skill_keywords(S, Ks),
+    build_skill_summary(B, S, Lines),
+    findall(_{value:V, template:T}, member(V-T, Lines), Sum).
+
+%  ui_gem(+Name, -D): a gem, its skills (level 1 and 20) and compatible supports
+ui_gem(Name, _{id:G, name:Name, type:T, tags:Tags, skills:Ss, supports:Sups}) :-
+    gem_named(Name, G), !,
+    gem(G, _, T, _),
+    findall(K, gem_tag(G, K), Tags),
+    findall(_{id:S, name:SN, is:Ps, keywords:Ks, level1:T1, level20:T20},
+            ( gem_skill(G, _, S), skill(S, SN, _),
+              findall(P, skill_is(S, P), Ps), skill_keywords(S, Ks),
+              ui_level_texts(S, 1, T1), ui_level_texts(S, 20, T20) ),
+            Ss),
+    findall(SN2, ( gem_supports(SG, G), released(SG), gem(SG, SN2, _, _) ), Sups0),
+    sort(Sups0, Sups).
+
+%  Texts of every stat set at a level; a labelled sub-skill prefixes its texts
+ui_level_texts(S, Lv, Ts) :-
+    findall(T, ( skill_texts_at(S, Set, Lv, L), member(T0, L),
+                 (   Set > 0, skill_set(S, Set, Lab), Lab \== ""
+                 ->  format(string(T), "~w: ~w", [Lab, T0])
+                 ;   T = T0
+                 ) ),
+            Ts0),
+    list_to_set(Ts0, Ts).
 
 %% ================================================================ ascendancies
 

@@ -56,7 +56,7 @@ export interface NodeInfo {
   options: SlotOption[];
   mechanics: string[];
   requires: number[];
-  overrides: { asc: string; stats: string[] }[];
+  overrides: { when: string; stats: string[] }[];
 }
 
 export interface SearchHit {
@@ -84,6 +84,16 @@ export interface BuildReport {
   attributes?: { str: number | null; dex: number | null; int: number | null };
   effects?: string[];
   summary?: { value: number; template: string }[];
+  skills?: BuildSkill[];
+}
+
+export interface BuildSkill {
+  name: string;
+  gem: string | null;
+  level: number;
+  node: number | null;
+  skills: { id: string; name: string; is: string[]; keywords: string[];
+            stats: { value: number; template: string }[] }[];
 }
 
 export interface AscNotable {

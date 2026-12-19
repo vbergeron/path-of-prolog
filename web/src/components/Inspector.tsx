@@ -67,9 +67,9 @@ function NodeCard({ tree, node, nodeError, path, pathError, alloc, spec, toggleT
       )}
       {node.overrides.length > 0 && (
         <>
-          <h4>Replaced by ascendancy</h4>
+          <h4>Replaced when</h4>
           {node.overrides.map((o) => (
-            <p key={o.asc}><b>{tree.ascendancies.get(o.asc)?.name ?? o.asc}</b> : {o.stats.join(" · ")}</p>
+            <p key={o.when}><b>{o.when}</b> : {o.stats.join(" · ")}</p>
           ))}
         </>
       )}
@@ -155,6 +155,33 @@ function ReportCard({ tree, report, reportError, lastGoal, onSelect, openInConso
         <>
           <h4>Total stats</h4>
           <ul className="stats">{report.summary!.map((s) => <li key={s.template}>{fillTemplate(s.template, s.value)}</li>)}</ul>
+        </>
+      )}
+      {(report.skills?.length ?? 0) > 0 && (
+        <>
+          <h4>Granted skills</h4>
+          <ul className="skills">
+            {report.skills!.map((g) => (
+              <li key={`${g.node}-${g.name}`}>
+                {g.node !== null
+                  ? <button className="link-btn" onClick={() => onSelect(g.node!)}><b>{g.name}</b></button>
+                  : <b>{g.name}</b>}
+                {" "}<span className="muted">level {g.level}{g.gem ? ` · ${g.gem}` : ""}</span>
+                <button className="link-btn" onClick={() => openInConsole(`ui_gem(${JSON.stringify(g.name)}, Out).`)}>→ console</button>
+                <ul>
+                  {g.skills.map((s) => (
+                    <li key={s.id}>
+                      {s.name || s.id} {s.is.length > 0 && <span className="muted">— {s.is.join(", ")}</span>}
+                      {s.keywords.length > 0 && <div className="muted">keywords: {s.keywords.join(", ")}</div>}
+                      {s.stats.length > 0 && (
+                        <ul className="stats">{s.stats.map((t) => <li key={t.template}>{fillTemplate(t.template, t.value)}</li>)}</ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
         </>
       )}
       <h4>Allocation <span className="muted">({report.alloc!.length} nodes)</span></h4>
