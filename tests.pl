@@ -182,3 +182,116 @@ test(build_skills) :-
     memberchk(granted(_, "Navira's Fracturing", 1, 10561), Sk).
 
 :- end_tests(gems).
+
+%% ---------------------------------------------------------------- toolkit
+
+knight_ctx(ctx("Duelist", "Duelist2", [])).
+
+:- begin_tests(toolkit_alloc).
+
+test(new) :-
+    knight_ctx(C), alloc_new(C, A), A == [39383, 50986].
+test(distance_and_avoid) :-
+    knight_ctx(C), alloc_new(C, A),
+    distance(C, A, 60095, 2, Added), Added == [19198, 60095],
+    \+ distance(C, A, 60095, _, _, [avoid([19198])]).
+test(distances_unreachable_last) :-
+    knight_ctx(C), alloc_new(C, A),
+    distances(C, A, [60095, 52006], Ps, [avoid([19198])]),
+    Ps = [52006-2, 60095-unreachable].
+test(connect_all_is_plan_build) :-
+    knight_ctx(C), alloc_new(C, A0),
+    connect_all(C, A0, [36189, 1087], A, []),
+    plan_build("Duelist", [asc("Duelist2"), asc_targets([36189]), targets([1087])], build(_, _, A, _)).
+test(connect_all_unreached) :-
+    knight_ctx(C), alloc_new(C, A0),
+    connect_all(C, A0, [60095], A, [60095], [avoid([19198])]), A == A0.
+test(prune_and_disconnect) :-
+    knight_ctx(C), alloc_new(C, A0),
+    connect_all(C, A0, [60095, 52006], A, []),
+    disconnect(C, A, 60095, [60095, 52006], A1, Removed),
+    Removed == [19198, 60095], prune(C, A1, [52006], A1).
+test(alloc_dependents) :-
+    knight_ctx(C), alloc_new(C, A0),
+    connect_all(C, A0, [60095], A, []),
+    alloc_dependents(C, A, 19198, [60095]).
+test(marginal_reconnects) :-
+    knight_ctx(C), alloc_new(C, A0),
+    connect_all(C, A0, [60095, 52006], A, []),
+    marginal(C, A, [60095, 52006], 52006, 2),
+    marginal(C, A, [60095, 52006], 19198, unreachable).
+test(reroute_never_worse) :-
+    knight_ctx(C), alloc_new(C, A0), Keep = [1087, 52392, 14540],
+    connect_all(C, A0, Keep, A, []),
+    reroute(C, A, Keep, A1),
+    alloc_points(A, P), alloc_points(A1, P1), P1 =< P,
+    subset(Keep, A1).
+test(issues_never_fail) :-
+    plan_build("Duelist", [asc("Duelist2"), asc_targets([36189])], build(_, _, A, _)),
+    knight_ctx(C),
+    alloc_issues(C, A, [], [budget(100, 1)], Is),
+    memberchk(missing_choices([36189]), Is),
+    memberchk(over_budget(ascendancy, 2, 1), Is),
+    alloc_stats(C, A, [], _, [36189]).
+test(derived_stats) :-
+    derived_stats("Warrior", [47175], [], D),
+    memberchk(derived("maximum Life", 30), D).
+
+:- end_tests(toolkit_alloc).
+
+:- begin_tests(toolkit_find).
+
+test(tag_shield_is_not_energy_shield) :-
+    find_nodes([kind(notable), tag("Shield")], Ids),
+    memberchk(36808, Ids), \+ memberchk(2254, Ids).
+test(within_sorted_by_distance) :-
+    knight_ctx(C), alloc_new(C, A),
+    find_nodes([within(C, A, 3), tree(asc)], Ids),
+    Ids = [I|_], node_ascendancy(I, "Duelist2").
+test(knight_granted_skills) :-
+    find_nodes([tree(asc("Duelist2")), mechanic(grants_skill(_))], [7040, 39210, 52006]).
+test(node_info_options) :-
+    knight_ctx(C), node_info(C, 52121, Info),
+    memberchk(options(Os), Info), length(Os, 2).
+test(requires) :-
+    knight_ctx(C), requires(C, 60095, [19198]), requires(C, 52121, []).
+test(dependents) :-
+    knight_ctx(C), dependents(C, 7040, []), dependents(C, 19198, [60095]).
+test(bad_filter, [throws(error(domain_error(find_filter, foo), _))]) :-
+    find_nodes([foo], _).
+
+:- end_tests(toolkit_find).
+
+:- begin_tests(toolkit_skills).
+
+test(haemorrhage_cannot_bleed) :-
+    skill_facts("Haemorrhage", F),
+    memberchk(cannot_inflict(bleeding), F), \+ memberchk(inflicts(bleeding), F),
+    memberchk(needs_on_target(bleeding), F), memberchk(weapon(sword), F).
+test(perforate_bleeds) :-
+    skill_facts("Perforate", F), memberchk(inflicts(bleeding), F), memberchk(readied_skill, F).
+test(dual_wield_only) :-
+    once(skill_facts("Gladiator's Prowess", F)), memberchk(dual_wield_only, F).
+test(support_fit) :-
+    support_fit("Incision", "Haemorrhage", useless, _),
+    support_fit("Incision", "Perforate", ok, _),
+    support_fit("Haemocrystals", "Perforate", conflict, _),
+    support_fit("Haemocrystals", "Haemorrhage", ok, [needs_other_source(bleeding)]),
+    support_fit("Spell Echo", "Rolling Slam", incompatible, _).
+test(weapon_conditions) :-
+    weapon_conditions("#% increased Area of Effect while wielding a Two Handed Melee Weapon", [hands(two)]),
+    weapon_conditions("#% increased maximum Energy Shield", []),
+    weapon_conditions("Attack Skills deal #% increased Damage while holding a Shield", [shield]).
+test(relevance) :-
+    Spec = [loadout([one_hand(sword), shield]), skills(["Haemorrhage"])],
+    node_relevance("Duelist", 10048, Spec, R), forall(member(_-V, R), V = wrong_weapon(_)),
+    node_relevance("Duelist", 9085, Spec, R2), memberchk(_-needs_source(bleeding), R2),
+    node_relevance("Duelist", 9085, [skills(["Perforate"])], R3), forall(member(_-V3, R3), V3 == applies).
+test(defensive_scope) :-
+    stat_scope(9535, "+#% of Armour also applies to Lightning Damage", []).
+test(fix_choice) :-
+    plan_build("Duelist", [asc("Duelist2"), asc_targets([52121])], B0),
+    solve_choices(B0, [fix(52121, "Crusade of Faith")], none, build(_, _, _, Ch)),
+    memberchk(52121-effect(996), Ch).
+
+:- end_tests(toolkit_skills).

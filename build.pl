@@ -24,13 +24,17 @@ build_ctx(build(Class, Asc, Alloc, _), ctx(Class, Asc, Alloc)).
 build_parts(build(_, _, Alloc, _), Main, AscPart) :-
     partition([I]>>node_ascendancy(I, _), Alloc, AscPart, Main).
 
-%  Effective reference of a node: alternative (conditions.pl), then choice
+%  Effective reference of a node: alternative (conditions.pl), then choice;
+%  a slot without a choice gives unresolved(Id), which has no effect (never fails)
 effective_ref(B, Id, Ref) :-
     B = build(_, _, _, Choices),
     build_ctx(B, Ctx),
     base_ref(Ctx, Id, R0),
     (   is_slot(Id)
-    ->  memberchk(Id-Opt, Choices), once(slot_option(Id, Opt, Ref, _))
+    ->  (   memberchk(Id-Opt, Choices)
+        ->  once(slot_option(Id, Opt, Ref, _))
+        ;   Ref = unresolved(Id)        % no effect until chosen (build_errors: missing_choice)
+        )
     ;   Ref = R0
     ).
 
@@ -151,20 +155,17 @@ build_attributes(B, Vals) :-
       asc(Asc)            ascendancy (default none)
       asc_targets(Ids)    targets in the ascendancy (default [])
       targets(Ids)        targets in the main tree (default [])
-    The ascendancy is planned first (its effects may unlock tree nodes),
-    then the tree in that context. B0 has no choices yet.
+      avoid(Ids)          nodes never used to connect (default [])
+    A composition of the toolkit (alloc.pl): alloc_new/2, then connect_all/6,
+    ascendancy first (its effects may unlock tree nodes). Fails if a target
+    cannot be reached. B0 has no choices yet.
 */
 plan_build(Class, Options, build(Class, Asc, Alloc, [])) :-
     option(asc(Asc), Options, none),
     option(asc_targets(AscTargets), Options, []),
     option(targets(MainTargets), Options, []),
-    plan_build_(Class, Asc, AscTargets, MainTargets, Alloc), !.
-
-plan_build_(Class, Asc, AscTargets, MainTargets, Alloc) :-
-    (   Asc == none
-    ->  AscAlloc = []
-    ;   asc_start(Asc, S),
-        plan_from(ctx(Class, Asc, []), [S], AscTargets, AscAlloc, _)
-    ),
-    plan(ctx(Class, Asc, AscAlloc), MainTargets, MainAlloc, _),
-    append(MainAlloc, AscAlloc, Alloc0), sort(Alloc0, Alloc).
+    option(avoid(Avoid), Options, []),
+    Ctx = ctx(Class, Asc, []),
+    alloc_new(Ctx, A0),
+    append(AscTargets, MainTargets, Targets),
+    connect_all(Ctx, A0, Targets, Alloc, [], [avoid(Avoid)]), !.
