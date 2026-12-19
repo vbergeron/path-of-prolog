@@ -372,19 +372,25 @@ reroute_none(kept, _, A, _, _, A).
 
 reroute_move(Phase, Ctx, A0, K, Av, A) :-
     removal(Ctx, A0, K, R, Budget),
+    move_avoid(Phase, R, Off),
     R = [R0|_], node_tree(R0, Tree),
     ord_subtract(A0, R, A1),
     tree_root(Ctx, Tree, Root),
     tree_part(A1, Tree, Part),
     reach(Part, [Root], [Root], Comp),
     ord_subtract(Part, Comp, Cut),
-    ord_union(R, Av, Av1),
+    ord_union(Off, Av, Av1),
     alloc_ctx(Ctx, A1, C1),
     rejoin_targets(Phase, Cut, K, Budget, A1, Parts, Budget1, A1b),
     rejoin(Parts, C1, Comp, Av1, Budget1, Joined),
     ord_union(A1b, Joined, A2),
     prune(Ctx, A2, K, A),
     ord_subset(K, A).
+
+%  Nodes the new path may not use: all of R, or (phase kept) one of them, so
+%  that the path can take back a piece of the chain
+move_avoid(whole, R, R).
+move_avoid(kept, R, [X]) :- member(X, R).
 
 /*  removal(+Ctx, +Alloc, +K, -R, -Budget): the nodes a move takes away
     (sorted), and the most points it can save. Key nodes: kept nodes, roots,
