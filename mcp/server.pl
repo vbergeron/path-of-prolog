@@ -25,7 +25,13 @@
     Downloads honour HTTPS_PROXY and SSL_CERT_FILE; GITHUB_TOKEN, when set,
     is sent to api.github.com only (higher rate limit).
 
-    The query tool runs arbitrary Prolog with the rights of the process.
+    Security: queries and definitions are untrusted. A query must pass
+    library(sandbox) (safe_goal/1: no files, processes, network, flags,
+    threads, global variables...), runs in its own thread with a stack limit
+    and is aborted when its time is up. The facts are made static, so the
+    database cannot be changed; what a query asserts lives in the module
+    pop_query, emptied after each query. Module-qualified goals (M:G) are
+    refused.
 */
 :- module(pop_mcp, [mcp_main/0]).
 
@@ -42,15 +48,24 @@
 :- use_module(library(time)).
 :- use_module(library(readutil)).
 :- use_module(library(url)).
+:- use_module(library(sandbox)).
+:- use_module(library(occurs), [sub_term/2]).
 
 :- initialization(mcp_main, main).
 
-server_version('0.1.0').
+server_version('0.2.0').
 protocol_versions(['2025-06-18', '2025-03-26', '2024-11-05']).
+
+query_module(pop_query).           % queries run here; emptied after each one
+query_stack_limit(268435456).      % bytes, per query
+max_timeout(120).                  % seconds
+max_solutions(1000).
+max_source(262144).                % characters of a query or a definition
 
 :- dynamic config/2.           % config(Key, Value)
 :- dynamic loaded/4.           % loaded(Repo, Ref, Tree, Dir)
 :- dynamic main_started/0.
+:- dynamic protocol_in/1.      % the stream the requests are read from
 
 %% ================================================================ main loop
 
@@ -58,6 +73,7 @@ mcp_main :-
     (   main_started -> true          % loaded twice (-g mcp_main and initialization)
     ;   assertz(main_started),
         set_stream(user_input, encoding(utf8)),
+        protocol_input(In), assertz(protocol_in(In)),
         set_stream(user_output, encoding(utf8)),
         set_stream(user_error, encoding(utf8)),
         read_config,
@@ -66,8 +82,19 @@ mcp_main :-
         halt(0)
     ).
 
+%  Aborting a query thread resets the buffer of user_input (Sreset), which
+%  would drop requests already read ahead: read them from a stream of our
+%  own on the same file descriptor when the system has /dev/stdin.
+protocol_input(In) :-
+    (   current_prolog_flag(unix, true),
+        catch(open('/dev/stdin', read, In, [encoding(utf8)]), _, fail)
+    ->  true
+    ;   In = user_input
+    ).
+
 serve :-
-    read_line_to_string(user_input, Line),
+    protocol_in(In),
+    read_line_to_string(In, Line),
     (   Line == end_of_file
     ->  true
     ;   ( split_string(Line, "", " \t\r\n", [""]) -> true ; handle_line(Line) ),
@@ -148,7 +175,9 @@ gem_supports(Support, Gem), keyword(K, Term, Definition), tagged(Thing, K); \c
 builds: plan_build(Class, Options, Build), solve_choices(Build, Constraints, Objective, Build1), \c
 build_attributes(Build, Attrs), build_errors(Build, Errors). \c
 Read README.md and the model sources (model.pl, passives.pl, build.pl, skills.pl...) with read_file \c
-to learn the rest; use consult to define helper predicates.".
+to learn the rest. \c
+Queries run in a sandbox: no file, process or network access, no assert/retract on the database, \c
+no listing/1 or write/1 (use format/2).".
 
 %% ================================================================ tools
 
@@ -164,17 +193,12 @@ tool(_{name:"list_releases",
        description:"List the releases of the repository on GitHub and show what is loaded.",
        inputSchema:_{type:"object", properties:_{}}}).
 tool(_{name:"query",
-       description:"Run a Prolog goal against the loaded database and return its solutions (variable bindings, as the toplevel prints them) and anything it printed. Variables starting with _ are not shown. Example: node(Id, notable, Name), sub_string(Name, _, _, _, \"Fire\").",
+       description:"Run a Prolog goal against the loaded database and return its solutions (variable bindings, as the toplevel prints them) and what it printed with format/2. Variables starting with _ are not shown. The goal runs in a sandbox (no files, processes, network or database changes). Example: node(Id, notable, Name), sub_string(Name, _, _, _, \"Fire\").",
        inputSchema:_{type:"object",
                      properties:_{query:_{type:"string", description:"a Prolog goal, without the final period"},
-                                  max_solutions:_{type:"integer", description:"maximum number of solutions (default 20)"},
-                                  timeout:_{type:"number", description:"time limit in seconds (default 30)"}},
+                                  max_solutions:_{type:"integer", description:"maximum number of solutions (default 20, at most 1000)"},
+                                  timeout:_{type:"number", description:"time limit in seconds (default 30, at most 120)"}},
                      required:["query"]}}).
-tool(_{name:"consult",
-       description:"Load Prolog clauses (helper predicates, rules) into the database. Each call replaces the clauses of the previous consult call.",
-       inputSchema:_{type:"object",
-                     properties:_{code:_{type:"string", description:"Prolog source text"}},
-                     required:["code"]}}).
 tool(_{name:"list_files",
        description:"List the files of the loaded release (model sources, facts, README).",
        inputSchema:_{type:"object", properties:_{}}}).
@@ -212,13 +236,12 @@ call_tool(list_releases, _, Text) :-
 call_tool(query, Args, Text) :-
     ensure_loaded_release,
     get_dict(query, Args, Q),
-    arg_or(max_solutions, Args, 20, Max),
-    arg_or(timeout, Args, 30, TO),
+    arg_or(max_solutions, Args, 20, Max0),
+    arg_or(timeout, Args, 30, TO0),
+    max_solutions(MS), max_timeout(MT),
+    ( integer(Max0) -> Max is max(1, min(MS, Max0)) ; Max = 20 ),
+    ( number(TO0) -> TO is max(0.1, min(MT, TO0)) ; TO = 30 ),
     run_query(Q, Max, TO, Text).
-call_tool(consult, Args, Text) :-
-    ensure_loaded_release,
-    get_dict(code, Args, Code),
-    consult_code(Code, Text).
 call_tool(list_files, _, Text) :-
     ensure_loaded_release,
     loaded(_, _, _, Dir),
@@ -249,38 +272,76 @@ arg_or(K, Args, Default, V) :-
 
 %% ================================================================ queries
 
-run_query(QText, Max, Timeout, Text) :-
-    catch(term_string(G, QText, [variable_names(Vs0), module(user)]), E,
+%  run_query(+Text, +Max, +Timeout, -Result)
+%  Parse, check with the sandbox, run in a worker thread; Result is a string
+%  or error(String).
+run_query(QText, Max, Timeout, Result) :-
+    check_size(QText),
+    query_module(M),
+    catch(term_string(G, QText, [variable_names(Vs0), module(M)]), E,
           ( error_text(E, Msg), throw(pop_error(Msg)) )),
-    exclude([N=_]>>sub_atom(N, 0, _, _, '_'), Vs0, Vs),
+    (   catch(( no_module_qualification(G), safe_goal(M:G) ), SE, true), nonvar(SE)
+    ->  error_text(SE, SMsg),
+        format(string(T), "Refused by the sandbox: ~s", [SMsg]),
+        Result = error(T)
+    ;   exclude([N=_]>>sub_atom(N, 0, _, _, '_'), Vs0, Vs),
+        get_time(T0),
+        call_cleanup(run_worker(M:G, Vs, Max, Timeout, R), clear_module(M)),
+        get_time(T1), Ms is round((T1 - T0) * 1000),
+        format_result(R, Max, Timeout, Ms, Result)
+    ).
+
+%  The goal runs in its own thread, with its own stack limit. When the time
+%  is up the thread is aborted: '$aborted' is re-thrown by catch/3, so a
+%  goal cannot swallow it the way it can catch time_limit_exceeded.
+run_worker(Goal, Vs, Max, Timeout, R) :-
+    thread_self(Me),
+    query_stack_limit(SL),
+    thread_create(worker(Me, Goal, Vs, Max), Id, [stack_limit(SL)]),
+    (   thread_get_message(Me, pop_result(Id, R0), [timeout(Timeout)])
+    ->  R = R0, thread_join(Id, _)
+    ;   catch(thread_signal(Id, abort), _, true),
+        thread_join(Id, _),
+        ( thread_peek_message(Me, pop_result(Id, _)) -> thread_get_message(Me, pop_result(Id, _)) ; true ),
+        R = timeout
+    ).
+
+worker(Parent, Goal, Vs, Max) :-
+    thread_self(Me),
     Max1 is Max + 1,
-    get_time(T0),
-    with_output_to(string(Out),
-        catch(call_with_time_limit(Timeout,
-                  findall(Vs, limit(Max1, user:G), Sols0)),
-              Err, true)),
-    get_time(T1), Ms is round((T1 - T0) * 1000),
-    with_output_to(string(Text0),
-        (   split_string(Out, "", " \t\r\n", [Trimmed]),
-            ( Trimmed \== "" -> format("Output:~n~s~n~n", [Trimmed]) ; true ),
-            (   nonvar(Err)
-            ->  ( Err = time_limit_exceeded
-                -> format("Error: time limit of ~w s exceeded.~n", [Timeout])
-                ;  error_text(Err, Msg), format("Error: ~s~n", [Msg]) )
-            ;   Sols0 == []
-            ->  format("false.~n")
-            ;   length(Sols0, N),
-                ( N > Max -> length(Sols, Max), append(Sols, _, Sols0) ; Sols = Sols0 ),
-                forall(member(S, Sols), print_solution(S)),
-                (   N > Max
-                ->  format("(more than ~w solutions; raise max_solutions or refine the query)~n", [Max])
-                ;   true
-                )
-            ),
-            format("[~w ms]~n", [Ms])
-        )),
-    truncate_text(Text0, 60000, Text1),
-    ( var(Err) -> Text = Text1 ; Text = error(Text1) ).
+    catch(( with_output_to(string(Out), findall(Vs, limit(Max1, Goal), Sols)),
+            solutions_text(Sols, Max, Text),
+            R = ok(Out, Text) ),
+          E,
+          ( E == '$aborted' -> throw(E)
+          ; error_text(E, Msg), R = error(Msg) )),
+    thread_send_message(Parent, pop_result(Me, R)).
+
+solutions_text([], _, "false.\n") :- !.
+solutions_text(Sols0, Max, Text) :-
+    length(Sols0, N),
+    ( N > Max -> length(Sols, Max), append(Sols, _, Sols0) ; Sols = Sols0 ),
+    with_output_to(string(Text),
+        (   forall(member(S, Sols), print_solution(S)),
+            (   N > Max
+            ->  format("(more than ~w solutions; raise max_solutions or refine the query)~n", [Max])
+            ;   true
+            ) )).
+
+format_result(R, _, Timeout, Ms, Result) :-
+    (   R = ok(Out, Sols)
+    ->  split_string(Out, "", " \t\r\n", [Trimmed]),
+        with_output_to(string(T0),
+            ( ( Trimmed \== "" -> format("Output:~n~s~n~n", [Trimmed]) ; true ),
+              format("~s[~w ms]~n", [Sols, Ms]) )),
+        truncate_text(T0, 60000, Result)
+    ;   R = timeout
+    ->  format(string(T), "Error: time limit of ~w s exceeded.~n[~w ms]~n", [Timeout, Ms]),
+        Result = error(T)
+    ;   R = error(Msg),
+        format(string(T), "Error: ~s~n[~w ms]~n", [Msg, Ms]),
+        Result = error(T)
+    ).
 
 print_solution(Vs) :-
     exclude([_=V]>>var(V), Vs, Bound),
@@ -292,42 +353,34 @@ print_binding(N=V, Sep, ",\n") :-
     format("~s~w = ~W", [Sep, N, V, [quoted(true), portray(true), max_depth(200),
                                       spacing(next_argument)]]).
 
-consult_code(Code, Text) :-
-    retractall(load_message(_, _)),
-    setup_call_cleanup(
-        assertz(collecting),
-        with_output_to(string(Out),
-            catch(( scratch_file(F),
-                    setup_call_cleanup(open(F, write, O, [encoding(utf8)]),
-                                       ( format(O, ":- encoding(utf8). ", []),   % same line: line numbers match
-                                         write(O, Code), nl(O) ),
-                                       close(O)),
-                    load_files(user:F, [silent(true)]) ),
-                  E, true)),
-        retractall(collecting)),
-    ( nonvar(E) -> error_text(E, EM), assertz(load_message(error, EM)) ; true ),
-    findall(K-M, load_message(K, M), Ms),
-    with_output_to(string(T),
-        (   ( memberchk(error-_, Ms) -> format("Not loaded cleanly.~n") ; format("Loaded.~n") ),
-            forall(member(K-M, Ms), format("~w: ~s~n", [K, M])),
-            ( Out == "" -> true ; format("Output:~n~s~n", [Out]) ) )),
-    ( memberchk(error-_, Ms) -> Text = error(T) ; Text = T ).
+%  library(sandbox) lets M:assertz(...) through for any module M, which
+%  would reach the server's own state (pop_mcp:config/2) or user's hooks.
+%  Nothing in the model needs an explicit module: M:G is refused anywhere.
+no_module_qualification(T) :-
+    (   sub_term(S, T), compound(S), S = (Mod:_), atom(Mod)
+    ->  format(string(Msg), "Module-qualified goals are not allowed (found ~q)", [S]),
+        throw(pop_error(Msg))
+    ;   true
+    ).
 
-%  Errors and warnings while consulting are reported to the agent
-:- dynamic collecting/0, load_message/2.
-:- multifile user:message_hook/3.
-user:message_hook(_, Kind, Lines) :-
-    collecting,
-    memberchk(Kind, [error, warning]),
-    with_output_to(string(S), print_message_lines(current_output, '', Lines)),
-    split_string(S, "", " \n", [M]),
-    assertz(load_message(Kind, M)),
-    fail.
+check_size(Text) :-
+    max_source(Max),
+    (   string_length(Text, L), L > Max
+    ->  format(string(M), "Too long: ~D characters (at most ~D)", [L, Max]), throw(pop_error(M))
+    ;   true
+    ).
 
-scratch_file(F) :-
-    config(cache, Base),
-    make_directory_path(Base),
-    directory_file_path(Base, 'scratch.pl', F).
+%  Queries run in pop_query, which sees the model (user). What a query
+%  asserts lives there and does not outlive it.
+init_query_module :-
+    query_module(Q),
+    ( import_module(Q, user) -> true ; add_import_module(Q, user, end) ).
+
+%  What a query asserted (in its own module) does not outlive it
+clear_module(M) :-
+    forall(( current_predicate(M:F/A), functor(H, F, A),
+             \+ predicate_property(M:H, imported_from(_)) ),
+           abolish(M:F/A)).
 
 truncate_text(T, Max, T) :- string_length(T, L), L =< Max, !.
 truncate_text(T, Max, R) :-
@@ -413,6 +466,7 @@ ensure_loaded_release :-
 %  call_tool(+Name, +Args, -Text): Text is a string, or error(String)
 %  load_release(+Ref, +Tree, +Refresh, -Text)
 load_release(Ref0, Tree0, Refresh, Text) :-
+    check_name(Ref0, release), check_name(Tree0, tree),
     config(repo, Repo),
     (   config(dir, Local), Local \== none
     ->  absolute_file_name(Local, Dir, [file_type(directory)]),
@@ -430,6 +484,17 @@ load_release(Ref0, Tree0, Refresh, Text) :-
     format(string(Text),
            "Loaded ~w ~w (~w), tree ~w: ~D nodes, ~D links, ~w gems.~nFiles in ~w",
            [Repo, Ref, How, Tree, NN, NL, NG, Dir]).
+
+%  Names given by the agent end up in URLs and cache paths
+check_name(N, What) :-
+    (   atom(N), atom_length(N, L), L > 0, L =< 100,
+        atom_codes(N, Cs), forall(member(C, Cs), name_code(C)),
+        \+ sub_atom(N, _, _, _, '..'), \+ sub_atom(N, 0, _, _, '/'), \+ sub_atom(N, 0, _, _, '-')
+    ->  true
+    ;   format(string(M), "Invalid ~w name: ~w", [What, N]), throw(pop_error(M))
+    ).
+name_code(C) :- code_type(C, alnum), C < 128, !.
+name_code(C) :- memberchk(C, `._/-+`).
 
 %  fetch_release(+Repo, +Ref0, +Refresh, -Ref, -Dir, -How)
 fetch_release(Repo, latest, Refresh, Ref, Dir, How) :- !,
@@ -536,14 +601,28 @@ load_model(Dir, Tree) :-
     with_output_to(string(Out),                   % keep stdout for the protocol
         ( load_files(user:Model, [silent(true)]),
           user:load_tree(Tree) )),
-    ( Out == "" -> true ; log(Out) ).
+    ( Out == "" -> true ; log(Out) ),
+    freeze_facts(Dir),
+    init_query_module.
+
+%  The facts files declare their predicates dynamic; once loaded they are
+%  compiled to static code, so that no query can assert or retract them.
+freeze_facts(Dir) :-
+    directory_file_path(Dir, facts, FD),
+    findall(F/A, ( predicate_property(user:H, dynamic),
+                   \+ predicate_property(user:H, imported_from(_)),
+                   predicate_property(user:H, file(File)),
+                   sub_atom(File, 0, _, _, FD),
+                   functor(H, F, A) ), PIs0),
+    sort(PIs0, PIs),
+    forall(member(PI, PIs), compile_predicates([user:PI])).
 
 %  Unloads the files of the release loaded before (switching releases)
 unload_current :-
     (   loaded(_, _, _, Dir)
-    ->  forall(( source_file(F), sub_atom(F, 0, _, _, Dir) ), unload_file(F)),
-        scratch_file(SF), absolute_file_name(SF, SA),
-        ( source_file(SA) -> unload_file(SA) ; true ),
+    ->  atom_concat(Dir, '/', Prefix),
+        source_file(pop_mcp:mcp_main, Self),           % this server may live in the checkout
+        forall(( source_file(F), F \== Self, sub_atom(F, 0, _, _, Prefix) ), unload_file(F)),
         abolish_all_tables
     ;   true
     ).

@@ -20,6 +20,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y swi-prolog-nox
       - name: Tests
         run: swipl -g run_tests -t halt tests.pl
+      - name: MCP server tests
+        run: swipl -g run_tests -t halt mcp/tests.pl
       - name: Archive
         run: |
           git archive --format=tar.gz --prefix="path-of-prolog-${GITHUB_REF_NAME}/" \
