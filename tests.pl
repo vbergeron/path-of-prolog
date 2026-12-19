@@ -12,7 +12,8 @@
 test(counts) :-
     aggregate_all(count, node(_,_,_), 5592),
     aggregate_all(count, link(_,_), 6568),
-    aggregate_all(count, effect(_,_,_), 324).
+    aggregate_all(count, effect(_,_,_), 324),
+    aggregate_all(count, keyword(_,_,_), 922).
 test(shared_start) :-
     start("Marauder", S), start("Warrior", S), S == 47175.
 test(override_is_effect) :-
@@ -108,3 +109,76 @@ test(wrong_ascendancy) :-
     memberchk(wrong_ascendancy("Witch1"), Es).
 
 :- end_tests(builds).
+
+:- begin_tests(conditions).
+
+test(class_overrides_imported) :-
+    aggregate_all(count, class_override(_, _, _), 223).
+test(start_is_gated) :-
+    once(gate(47175, any(Cs))), msort(Cs, [class("Marauder"), class("Warrior")]).
+test(unseen_path_gate) :-
+    once(unlock_constraint(H, [5571], "Druid1")),
+    gate(H, all([ascendancy("Druid1"), allocated(5571)])).
+test(raw_power_for_witch) :-
+    node(I, _, "Raw Power"),
+    base_ref("Witch", I, effect(E)), effect(E, _, "Raw Destruction"),
+    base_ref("Sorceress", I, I).
+test(witch_build_uses_override) :-
+    node(I, _, "Raw Power"),
+    plan_build("Witch", [targets([I])], B0), solve_choices(B0, [], none, B),
+    build_refs(B, Refs), \+ memberchk(I, Refs),
+    build_total(B, "#% increased Spell Damage", 36),
+    build_total(B, "Minions deal #% increased Damage", 36).
+
+:- end_tests(conditions).
+
+:- begin_tests(stats).
+
+test(multi_number_line_kept_whole, [nondet]) :-
+    mod(_, 15, "#% increased Melee Damage with Hits on targets within 2 metres").
+test(per_line_tags, [nondet]) :-
+    mod_tag(R, "#% increased Attack Damage", "Attack"),
+    stat_scope(R, "#% increased Attack Damage", ["Attack"]).
+
+:- end_tests(stats).
+
+:- begin_tests(gems).
+
+test(counts) :-
+    aggregate_all(count, gem(_, _, active, _), 697),
+    aggregate_all(count, gem(_, _, spirit, _), 56),
+    aggregate_all(count, gem(_, _, support, _), 739).
+test(gem_tags_are_keywords) :-
+    gem_named("Fireball", G),
+    gem_tag(G, "AoESkill"), gem_tag(G, "Spell"),
+    forall(gem_tag(_, K), keyword(K, _, _)).
+test(skill_keywords) :-
+    gem_named("Fireball", G), gem_main_skill(G, S),
+    skill_keywords(S, ["AoESkill", "ElementalDamage", "Fire", "Hit", "Projectile", "Spell"]).
+test(spell_and_hit_per_skill, [nondet]) :-
+    gem_named("Burning Effigy", G),
+    gem_skill(G, 0, Totem), \+ skill_is(Totem, spell), skill_is(Totem, totem),
+    gem_skill(G, 1, Proj), skill_is(Proj, spell), skill_is(Proj, hit),
+    once(gem_is(G, spell)).
+test(attack_damage_applies_to_attack_hits, [nondet]) :-
+    mod_tag(R, "#% increased Attack Damage", "Attack"),
+    gem_named("Rolling Slam", G), gem_main_skill(G, S),
+    skill_hit_kind(S, attack_hit),
+    stat_applies(R, "#% increased Attack Damage", S),
+    gem_named("Fireball", F), gem_main_skill(F, FS),
+    \+ stat_applies(R, "#% increased Attack Damage", FS).
+test(spell_echo) :-
+    gem_named("Spell Echo", SE),
+    gem_named("Frost Bomb", F), gem_supports(SE, F),
+    gem_named("Rolling Slam", RS), \+ gem_supports(SE, RS).
+test(level_values) :-
+    gem_named("Fireball", G), gem_main_skill(G, S),
+    skill_value_at(S, 1, cost(mana), 10),
+    skill_value_at(S, 20, cast_time, 1200).
+test(build_skills) :-
+    plan_build("Sorceress", [asc("Sorceress3"), asc_targets([10561])], B0),
+    solve_choices(B0, [], none, B),
+    build_skills(B, Sk),
+    memberchk(granted(_, "Navira's Fracturing", 1, 10561), Sk).
+
+:- end_tests(gems).

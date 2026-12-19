@@ -1,6 +1,7 @@
 :- encoding(utf8).
-/*  PoE2 passive tree model — graph and paths
-    Facts come from facts/<Tag>/ (tree.pl: load_tree/1).
+/*  PoE2 passive tree model — STRUCTURE: graph, access and paths
+    Facts come from facts/<Tag>/graph.pl (tree.pl: load_tree/1). Nothing here
+    reads what the nodes give (content.pl, rules.pl: see mechanics.pl).
 
     A context Ctx is either a Class (string) or ctx(Class, Asc, Allocated):
     it decides which nodes can be traversed (other classes' starts,
@@ -25,20 +26,23 @@ ctx_alloc(ctx(_, _, L), L) :- !.
 ctx_alloc(_, []).
 ctx_with_alloc(Ctx, L, ctx(C, A, L)) :- ctx_class(Ctx, C), ctx_asc(Ctx, A).
 
-%  A node can be traversed if it is not another class's start
-%  and its unlock conditions are met in the context.
-passable(Ctx, Id) :-
-    ctx_class(Ctx, Class),
-    \+ ( node(Id, start, _), \+ start(Class, Id) ),
-    unlocked(Ctx, Id).
+%% Access: gate(Id, Cond), node Id can only be traversed when Cond holds
+%  (conditions.pl). New kinds of locked branches are new clauses.
 
-unlocked(Ctx, Id) :-
-    (   unlock_constraint(Id, Ns, A)
-    ->  ( A == none -> true ; ctx_asc(Ctx, Asc), asc_matches(Asc, A) ),
-        ctx_alloc(Ctx, L),
-        forall(member(N, Ns), memberchk(N, L))
-    ;   true
-    ).
+%  Class start: only for the classes that start there
+gate(Id, any(Cs)) :-
+    node(Id, start, _),
+    findall(class(C), start(C, Id), Cs).
+%  unlockConstraint: allocated nodes, optionally within an ascendancy
+%  (the Oracle's The Unseen Path)
+gate(Id, Cond) :-
+    unlock_constraint(Id, Ns, A),
+    findall(allocated(N), member(N, Ns), Cs0),
+    ( A == none -> Cs = Cs0 ; Cs = [ascendancy(A)|Cs0] ),
+    simplify(all(Cs), Cond).
+
+%  A node can be traversed if all its gates hold in the context
+passable(Ctx, Id) :- forall(gate(Id, C), holds(Ctx, C)).
 
 %  A "b" ascendancy (Abyssal Lich) counts as the one whose graph it reuses
 asc_matches(Asc, Asc) :- !.

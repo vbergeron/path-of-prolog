@@ -10,20 +10,24 @@
     A "reference" Ref is either a node Id (integer) or effect(E):
     an effect that is not a tree node (skillOverrides, variantEffects).
 
+    STRUCTURE (who is connected to whom, who may traverse what)
     facts/<Tag>/graph.pl
       node(Id, Kind, Name)          Kind ∈ start|asc_start|small|notable|keystone|
                                            jewel|mastery|attribute
       link(A, B)                    undirected edge (A < B), tree and ascendancies
       asc_entry(StartId, AscStart)  class start -> ascendancy start
       node_ascendancy(Id, AscId)    jewel_slot(Id)
+      unlock_constraint(Id, Nodes, AscId|none)   keystone_radius(Id, Keystone)
+    CONTENT (what a node or an effect gives)
     facts/<Tag>/content.pl          (on Ref)
       stat(Ref, I, Text)  stat_tag(Ref, Tag)  mod(Ref, Value, Template)
+      mod_tag(Ref, Template, Tag)   keyword tags of that stat line (Tag: keyword id)
       flag(Ref, Flag)  granted(Ref, What, N)  granted_skill(Ref, Name)
       granted_skill_stat(Ref, Text)  flavour(Ref, Text)  prop(Ref, Key, Value)
     facts/<Tag>/rules.pl
       effect(E, TextId, Name)       choice(Parent, OptionNode)    variant(Id, effect(E))
-      asc_override(AscId, Id, effect(E))   unlock_constraint(Id, Nodes, AscId|none)
-      recipe(Id, Oils)              keystone_radius(Id, Keystone)
+      asc_override(AscId, Id, effect(E))   class_override(Class, Id, effect(E))
+      recipe(Id, Oils)
     facts/<Tag>/classes.pl
       start(Class, Id)  class(Index, Name, Str, Dex, Int)
       ascendancy(AscId, Class, Name)  ascendancy_prop(AscId, Key, Value)
@@ -33,9 +37,8 @@
 */
 :- module(import_tree, [import_tree/1, import_tree/2]).
 
-:- use_module(library(http/http_open)).
 :- use_module(library(http/json)).
-:- use_module(library(dcg/basics)).
+:- use_module(import_common).
 :- use_module(library(apply)).
 :- use_module(library(lists)).
 :- use_module(library(pairs)).
@@ -53,11 +56,14 @@ cli :-
     ).
 
 %  Written files and their predicates
-domain(graph,   [node/3, link/2, asc_entry/2, node_ascendancy/2, jewel_slot/1]).
-domain(content, [stat/3, stat_tag/2, mod/3, flag/2, granted/3, granted_skill/2,
+%  graph: the STRUCTURE (nodes, edges, who may traverse what);
+%  content and rules: what the nodes GIVE (stats, effects and their replacements)
+domain(graph,   [node/3, link/2, asc_entry/2, node_ascendancy/2, jewel_slot/1,
+                 unlock_constraint/3, keystone_radius/2]).
+domain(content, [stat/3, stat_tag/2, mod/3, mod_tag/3, flag/2, granted/3, granted_skill/2,
                  granted_skill_stat/2, flavour/2, prop/3]).
-domain(rules,   [effect/3, choice/2, variant/2, asc_override/3, unlock_constraint/3,
-                 recipe/2, keystone_radius/2]).
+domain(rules,   [effect/3, choice/2, variant/2, asc_override/3, class_override/3,
+                 recipe/2]).
 domain(classes, [start/2, class/5, ascendancy/3, ascendancy_prop/3]).
 domain(layout,  [group/3, group_orbit/2, node_orbit/4, pos/3, arc/3, tree_info/2]).
 
@@ -91,32 +97,6 @@ load_tree_file(File) :-
                        json_read_dict(In, D, [value_string_as(string)]),
                        close(In)),
     import_dict(D).
-
-download(URL, File) :-
-    http_options(Opts),
-    setup_call_cleanup(
-        http_open(URL, In, [status_code(Code)|Opts]),
-        ( Code == 200
-        -> setup_call_cleanup(open(File, write, Out, [type(binary)]),
-                              ( set_stream(In, type(binary)), copy_stream_data(In, Out) ),
-                              close(Out))
-        ;  throw(error(http_status(Code, URL), _))
-        ),
-        close(In)).
-
-%  Proxy (HTTPS_PROXY) and certificates (SSL_CERT_FILE) from the environment
-http_options(Opts) :-
-    (   ( getenv('HTTPS_PROXY', P) ; getenv(https_proxy, P) ),
-        parse_url(P, Parts), memberchk(host(H), Parts)
-    ->  ( memberchk(port(Port), Parts) -> true ; Port = 80 ),
-        ProxyOpt = [proxy(H:Port)]
-    ;   ProxyOpt = []
-    ),
-    (   getenv('SSL_CERT_FILE', CA), exists_file(CA)
-    ->  CAOpt = [cacerts([file(CA)])]
-    ;   CAOpt = []
-    ),
-    append(ProxyOpt, CAOpt, Opts).
 
 %% ================================================================ import
 
@@ -154,7 +134,22 @@ import_meta(D) :-
 import_classes(Classes) :-
     forall(nth0(I, Classes, C),
            ( assertz(class(I, C.name, C.base_str, C.base_dex, C.base_int)),
+             import_overrides(C, class, C.name),
              forall(member(A, C.ascendancies), import_ascendancy(C.name, A)) )).
+
+%  overridePairs {node: effect} of a class or an ascendancy
+%  -> class_override(Class, Node, effect(E)) / asc_override(Asc, Node, effect(E)).
+%  An empty list stands for "no override".
+import_overrides(D, Kind, Owner) :-
+    (   get_dict(overridePairs, D, OP), is_dict(OP)
+    ->  dict_pairs(OP, _, Ps),
+        forall(member(K-E, Ps),
+               ( key_id(K, Id), override_fact(Kind, Owner, Id, effect(E), F), assertz(F) ))
+    ;   true
+    ).
+
+override_fact(class, C, Id, R, class_override(C, Id, R)).
+override_fact(asc,   A, Id, R, asc_override(A, Id, R)).
 
 import_ascendancy(Class, A) :-
     ( get_dict(name, A, Name), Name \== null -> true ; Name = "" ),
@@ -162,12 +157,7 @@ import_ascendancy(Class, A) :-
     dict_pairs(A, _, APs),                      % stable key order
     forall(( member(K-V0, APs), \+ memberchk(K, [id, name, overridePairs]), V0 \== null ),
            ( plain_value(V0, V), assertz(ascendancy_prop(A.id, K, V)) )),
-    %  overridePairs: {node: effect} -> asc_override(Asc, Node, effect(E))
-    (   get_dict(overridePairs, A, OP), is_dict(OP)
-    ->  dict_pairs(OP, _, Ps),
-        forall(member(K-E, Ps), ( key_id(K, Id), assertz(asc_override(A.id, Id, effect(E))) ))
-    ;   true
-    ).
+    import_overrides(A, asc, A.id).
 
 import_groups(Groups) :-
     dict_pairs(Groups, _, Ps),
@@ -263,7 +253,8 @@ import_content(Ref, N) :-
     forall(( granted_key(K, What), get_dict(K, N, V) ), assertz(granted(Ref, What, V))),
     (   get_dict(grantedSkill, N, GS)
     ->  skill_name(GS, SN), assertz(granted_skill(Ref, SN)),
-        forall(skill_stat(GS, T), assertz(granted_skill_stat(Ref, T)))
+        forall(skill_stat(GS, T), assertz(granted_skill_stat(Ref, T))),
+        ( skill_level(GS, Lv) -> assertz(prop(Ref, skill_level, Lv)) ; true )
     ;   true
     ),
     (   get_dict(flavourText, N, FT)
@@ -295,6 +286,10 @@ skill_name(GS, N) :-
     ;   get_dict(name, GS, N)
     ).
 
+skill_level(GS, Lv) :-
+    get_dict(properties, GS, Ps), member(P, Ps), get_dict(name, P, "Level"),
+    P.values = [[V|_]|_], number_string(Lv, V), !.
+
 skill_stat(GS, T) :-
     get_dict(gemTabs, GS, Tabs), member(Tab, Tabs),
     get_dict(pages, Tab, Pages), member(P, Pages),
@@ -307,41 +302,11 @@ import_stat(Ref, I, Raw) :-
            ( clean_text(L, Text, Tags),
              assertz(stat(Ref, I, Text)),
              forall(member(T, Tags), ( stat_tag(Ref, T) -> true ; assertz(stat_tag(Ref, T)) )),
-             ( string_codes(Text, Cs), one_number(Cs, V, Tpl) -> assertz(mod(Ref, V, Tpl)) ; true ) )).
-
-clean_text(Raw, Text, Tags) :-
-    string_codes(Raw, Cs),
-    phrase(markup(Clean, Tags), Cs),
-    string_codes(Text, Clean).
-
-%% ================================================================ DCG
-
-%  "[Hit|Hits] against you" -> text "Hits against you", tags ["Hit"]
-markup(Out, Tags) --> "[", string_without(`|]`, A), tag_rest(A, Disp), !,
-    { string_codes(T, A), append(Disp, Rest, Out), Tags = [T|Ts] },
-    markup(Rest, Ts).
-markup(Out, Tags) --> "<", string_without(`>`, _), ">{", string_without(`}`, X), "}", !,
-    { append(X, Rest, Out) },                     % "<underline>{Into The Shadows}"
-    markup(Rest, Tags).
-markup([C|Out], Tags) --> [C], !, markup(Out, Tags).
-markup([], []) --> [].
-
-tag_rest(_, D) --> "|", string_without(`]`, D), "]".
-tag_rest(A, A) --> "]".
-
-%  A line with exactly one number -> value + template "#"
-one_number(Cs, V, Tpl) :-
-    phrase(numbers(Ns, TplCs), Cs),
-    Ns = [V],
-    string_codes(Tpl, TplCs).
-
-numbers([N|Ns], [0'#|T]) --> number_tok(N), !, numbers(Ns, T).
-numbers(Ns, [C|T]) --> [C], !, numbers(Ns, T).
-numbers([], []) --> [].
-
-number_tok(N) --> digits1(I), ( ".", digits1(F) -> { append(I, [0'.|F], Ds) } ; { Ds = I } ),
-    { number_codes(N, Ds) }.
-digits1([D|T]) --> digit(D), digits(T).
+             (   string_codes(Text, Cs), stat_value(Cs, V, Tpl)
+             ->  assertz(mod(Ref, V, Tpl)),
+                 forall(member(T, Tags), ( mod_tag(Ref, Tpl, T) -> true ; assertz(mod_tag(Ref, Tpl, T)) ))
+             ;   true
+             ) )).
 
 %% ================================================================ writing
 
@@ -351,18 +316,6 @@ write_facts(Dir, Tag) :-
            ( format(atom(File), '~w/~w.pl', [Dir, Name]),
              write_domain(File, Tag, Name, Preds) )),
     print_message(informational, format("Facts written to ~w/", [Dir])).
-
-write_domain(File, Tag, Name, Preds) :-
-    setup_call_cleanup(open(File, write, Out, [encoding(utf8)]),
-        ( format(Out, ":- encoding(utf8).~n", []),
-          format(Out, "%  PoE2 passive tree ~w — ~w (generated by import_tree.pl, do not edit)~n~n",
-                 [Tag, Name]),
-          forall(member(P, Preds), format(Out, ":- dynamic ~q.~n", [P])),
-          nl(Out),
-          forall(member(F/A, Preds),
-                 ( functor(H, F, A),
-                   forall(H, portray_clause(Out, H)) )) ),
-        close(Out)).
 
 %  A nested dict becomes a sorted Key-Value list (plain, stable term)
 plain_value(V, Ps) :- is_dict(V), !, dict_pairs(V, _, Ps).

@@ -1,5 +1,5 @@
 :- encoding(utf8).
-/*  Mechanics and slots
+/*  CONTENT: alternatives, mechanics and slots
 
     Each special mechanic is a separate EFFECT, carried by a reference
     (node or effect(E)): mechanic(Ref, M). The build rules (build.pl) only
@@ -12,20 +12,32 @@
 :- use_module(library(apply)).
 :- use_module(library(aggregate)).
 
+%% ================================================================ alternatives
+
+%  CONTENT replaced under a condition (conditions.pl); the graph is unchanged.
+%  alternative(?Id, ?Ref, ?Cond): node Id gives Ref instead of its own effect
+%  when Cond holds. Most specific first: ascendancy, then class.
+alternative(Id, Ref, ascendancy(A)) :- asc_override(A, Id, Ref).
+alternative(Id, Ref, class(C))      :- class_override(C, Id, Ref).
+
+%  base_ref(+Ctx, +Id, -Ref): what node Id gives in the context
+base_ref(Ctx, Id, Ref) :-
+    (   alternative(Id, R, C), holds(Ctx, C) -> Ref = R ; Ref = Id ).
+
 %% ================================================================ mechanics
 
 %  mechanic(?Ref, ?Mechanic)
 mechanic(R, free)                 :- flag(R, isFree).
 mechanic(R, passive_points(N))    :- granted(R, passive_points, N).
 mechanic(R, grants_skill(S))      :- granted_skill(R, S).
-mechanic(R, unlocks(Id))          :- unlock_constraint(Id, Ns, _), member(R, Ns).
+mechanic(R, unlocks(Id))          :- gate(Id, C), cond_allocated(C, R).
 mechanic(R, enables_attribute_option(Opt)) :-
     stat(R, _, Line), integer(R),
     string_concat("Attribute Passive Skills can instead grant ", Txt, Line),
     attribute_option(Opt, effect(E), _), stat(effect(E), 0, Txt).
 mechanic(R, choose_one(Labels))   :-
     integer(R), node(R, _, _), findall(L, slot_option(R, L, _, _), Labels), Labels \== [].
-mechanic(R, ascendancy_override(Asc, Id)) :- asc_override(Asc, Id, R).
+mechanic(R, replaces(Id, Cond))   :- alternative(Id, R, Cond).
 
 %% ================================================================ slots (choices)
 

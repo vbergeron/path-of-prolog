@@ -1,27 +1,32 @@
 # poe2-passive-tree-prolog
 
-A SWI-Prolog model of the Path of Exile 2 passive tree, built from Grinding Gear Games' official export ([grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export)).
+A SWI-Prolog model of the Path of Exile 2 passive tree, built from Grinding Gear Games' official export ([grindinggear/poe2-skilltree-export](https://github.com/grindinggear/poe2-skilltree-export)), with the skill, spirit and support gems from the RePoE export of the game data ([repoe-fork/poe2](https://github.com/repoe-fork/poe2)).
 
 ## Getting started
 
 ```sh
-swipl import_tree.pl 1.0.0              # (optional) regenerates facts/1.0.0/
+swipl import_tree.pl 1.0.0              # (optional) regenerates the tree facts of facts/1.0.0/
+swipl import_gems.pl 1.0.0              # (optional) regenerates gems.pl and keywords.pl
 swipl -g run_tests -t halt tests.pl     # tests (plunit)
 swipl demo.pl                           # demo
 ```
 
-The facts for version 1.0.0 are committed in `facts/1.0.0/`, so the tests and the demo work offline. `import_tree.pl` regenerates them or imports another version; it is the only step that reads the JSON. It honours `HTTPS_PROXY` and `SSL_CERT_FILE` when they are set. The model only loads the fact files.
+The facts for version 1.0.0 are committed in `facts/1.0.0/`, so the tests and the demo work offline. `import_tree.pl` and `import_gems.pl` regenerate them or import another version; they are the only steps that read the JSON. `import_gems.pl TAG REF` takes a branch or commit of `repoe-fork/poe2` (default `master`; the committed facts come from game version 1.0.0.5.3, see `gems_info/2`), `import_gems.pl TAG - DIR` a local copy of its `data/`. It honours `HTTPS_PROXY` and `SSL_CERT_FILE` when they are set. The model only loads the fact files.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `import_tree.pl` | JSON → `facts/<tag>/{graph,content,rules,classes,layout}.pl` |
+| `import_tree.pl` | tree JSON → `facts/<tag>/{graph,content,rules,classes,layout}.pl` |
+| `import_gems.pl` | RePoE JSON → `facts/<tag>/{gems,keywords}.pl` |
+| `import_common.pl` | shared by the importers: download, writing, markup and stat-line parsing |
 | `tree.pl` | fact loading (`load_tree/1`), subsets (`restrict_to/2`) |
-| `passives.pl` | graph, context (`ctx/3`), paths, greedy plan |
-| `mechanics.pl` | mechanics as effects (`mechanic/2`), choice slots |
+| `conditions.pl` | condition language `holds/2`, shared by structure and content |
+| `passives.pl` | **structure**: graph, access (`gate/2`), context (`ctx/3`), paths, greedy plan |
+| `mechanics.pl` | **content**: replaced effects (`alternative/3`), mechanics as effects (`mechanic/2`), choice slots |
 | `build.pl` | `build/4`: effective references, points, validity, stats, `plan_build/3` |
 | `solver.pl` | CLP(FD) slot choices: `solve_choices/4` |
+| `skills.pl` | gems, skills, unified tags, supports, `build_skills/2` |
 | `model.pl` | loads the whole model |
 | `web/` | web interface (swipl-wasm), published on GitHub Pages |
 
@@ -55,9 +60,36 @@ The `.github/workflows/pages.yml` workflow publishes the site to GitHub Pages on
 Attrs = [40, 27, 7].
 ```
 
+## Structure and content
+
+The graph **structure** (nodes, edges, who may traverse what: `graph.pl`, `passives.pl`) is kept apart from the **content** (what a node gives: `content.pl`, `rules.pl`, `gems.pl`, `keywords.pl`, `mechanics.pl`, `skills.pl`). Paths and validity never read the content; the effects of a build never change the graph.
+
+Parts of the tree that only exist under a condition use one rule on each side:
+
+- structure, `gate(Id, Cond)`: node `Id` can only be traversed when `Cond` holds (other classes' starts, the nodes revealed by the Oracle's *The Unseen Path*);
+- content, `alternative(Id, Ref, Cond)`: node `Id` gives `Ref` instead of its own effect when `Cond` holds (class overrides of the shared start areas, e.g. the Witch's *Raw Power* becomes *Raw Destruction*; Abyssal Lich overrides).
+
+A condition is `true`, `class(C)`, `ascendancy(A)`, `allocated(Id)`, `all(L)`, `any(L)` or `not(C)`, evaluated by `holds(Ctx, Cond)` in the context of a build.
+
+## Tags, spells and hits
+
+Every tag is a game **keyword** id (`keyword(K, Term, Definition)`): the passive stats' markup (`[Hit|Hits]` → `"Hit"`), the gem tags (`area` → `"AoESkill"`) and the skill types that mean a keyword (`"Spell"`, `"Attack"`, `"Hit"`, `"Area"` → `"AoESkill"`…). `tagged(Thing, K)` is the unified relation; `keyword_implies/2` adds what follows (a Strike is Melee, Melee is an Attack, Fire is Elemental Damage).
+
+*Spell*, *attack* and *hit* are properties of each **skill**, not of the gem (`skill_is/2`): Burning Effigy summons a totem (neither spell nor hit) whose projectile is a spell that hits. A gem is a spell when one of its skills is (`gem_is/2`).
+
+Each passive stat line keeps its own tags (`mod_tag/3`). Its scope is the tags that describe skills (`stat_scope/3`), and it applies to a skill that has them all (`stat_applies/3`): `"#% increased Attack Damage"` has scope `["Attack"]` and applies to attack skills, which hit (`skill_hit_kind(S, attack_hit)`); `build_skill_summary/3` gives a skill's share of a build's stats.
+
+```prolog
+?- gem_named("Fireball", G), gem_main_skill(G, S), skill_keywords(S, Ks).
+Ks = ["AoESkill", "ElementalDamage", "Fire", "Hit", "Projectile", "Spell"].
+?- gem_named("Spell Echo", SE), gem_named("Frost Bomb", F), gem_supports(SE, F).
+true.
+```
+
 ## Limitations
 
 - Weapon sets are not modelled.
 - Attributes do not take equipment into account.
-- Only stat lines containing a single number are summed (`mod/3`).
+- A stat line with several numbers is summed on one of them (the first followed by `%`, else after `+`/`-`, else the first); the others stay in the template, which is then its own kind of stat. Similar templates are not merged.
+- Supports are checked against the skill's own types only (types added by other supports are ignored); gem level requirements are not modelled.
 - `plan/4` is greedy: good, but not always optimal.
