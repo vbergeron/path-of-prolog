@@ -41,9 +41,8 @@ restrict_to(Start, Depth) :-
 bfs_levels(_, Seen, 0, Seen) :- !.
 bfs_levels([], Seen, _, Seen) :- !.
 bfs_levels(Front, Seen, D, Keep) :-
-    findall(M, ( member(N, Front), ( link(N, M) ; link(M, N) ),
-                 \+ ord_memberchk(M, Seen) ), Ms0),
-    sort(Ms0, Ms), ord_union(Seen, Ms, Seen1),
+    findall(M, ( member(N, Front), ( link(N, M) ; link(M, N) ) ), Ms0),
+    sort(Ms0, Ms1), ord_subtract(Ms1, Seen, Ms), ord_union(Seen, Ms, Seen1),
     D1 is D - 1,
     bfs_levels(Ms, Seen1, D1, Keep).
 
